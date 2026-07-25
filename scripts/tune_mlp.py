@@ -56,44 +56,46 @@ def suggest_config(trial, base_config):
     # Model hyperparameters
     # -------------------------
     hidden_name = trial.suggest_categorical(
-        "hidden_dims",
-        [
-            "512,512,512",
-            "768,768,768",
-            "1024,1024",
-            "1024,1024,1024",
-            "512,1024,512",
-            "512,1024,1024,512",
-            "1024,2048,1024",
-            "2048,2048",
-            "2048,2048,2048",
-        ],
-    )
+    "hidden_dims",
+    [
+        "64,64",
+        "64,64,64",
+        "128,128",
+        "128,128,128",
+        "512,512",
+        "512,512,512",
+        "1024,1024",
+        "1024,1024,1024",
+        "2048,2048",
+        "2048,2048,2048",
+        "4096,4096",
+    ],
+)
+
+
+    
+    config["training"]["lr"] = trial.suggest_float("lr", 1e-5, 1e-3, log=True)
+    
+   
     
     config["model"]["hidden_dims"] = [int(x) for x in hidden_name.split(",")]
     
     config["model"]["dropout"] = trial.suggest_float(
         "dropout",
         0.0,
-        0.15,
+        0.2,
     )
     
     config["model"]["activation"] = trial.suggest_categorical(
         "activation",
         ["relu", "gelu"],
     )
-    
-    config["training"]["lr"] = trial.suggest_float(
-        "lr",
-        3e-5,
-        2e-3,
-        log=True,
-    )
+
     
     config["training"]["weight_decay"] = trial.suggest_float(
         "weight_decay",
-        1e-7,
-        1e-2,
+        1e-5,
+        1e-3,
         log=True,
     )
     

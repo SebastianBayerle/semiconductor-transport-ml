@@ -255,3 +255,78 @@ def build_xy_from_specs(dataset, input_spec, target_spec, filters=None):
 
     X, Y = apply_filters(dataset, X, Y, filters=filters)
     return X, Y
+
+
+
+
+def sample_curve_with_temperature(
+    X,
+    tempaxis,
+    n_points,
+    seed=42,
+    flatten_output=True,
+):
+    """
+    Randomly sample temperature points and append the normalized log-temperature.
+
+    Parameters
+    ----------
+    X:
+        Tensor of shape (N, T), containing one transport curve.
+    tempaxis:
+        Tensor or array of shape (T,).
+    n_points:
+        Number of temperature points to sample.
+    seed:
+        Random seed for reproducible sampling.
+
+    Returns
+    -------
+    Tensor of shape (N, 2 * n_points), flattened for an MLP.
+    """
+    if X.ndim != 2:
+        raise ValueError(
+            f"Expected X with shape (N, T), got {tuple(X.shape)}"
+        )
+
+    N, T = X.shape
+    B = min(n_points, T)
+
+    temp = torch.as_tensor(
+        tempaxis,
+        dtype=X.dtype,
+        device=X.device,
+    )
+
+    temp = torch.log10(temp)
+    temp = (temp - temp.mean()) / temp.std()
+
+    generator = torch.Generator(device=X.device)
+    generator.manual_seed(seed)
+
+    random_values = torch.rand(
+        N,
+        T,
+        generator=generator,
+        device=X.device,
+    )
+
+    indices = random_values.argsort(dim=1)[:, :B]
+    indices = indices.sort(dim=1).values
+
+    sampled_curve = torch.gather(X, dim=1, index=indices)
+
+    sampled_temp = temp.unsqueeze(0).expand(N, -1)
+    sampled_temp = torch.gather(
+        sampled_temp,
+        dim=1,
+        index=indices,
+    )
+
+    curve_tensor = torch.stack(
+        [sampled_curve, sampled_temp],
+        dim=2,
+    )  # (N, B, 2)
+    if flatten_output:
+        return curve_tensor.reshape(N, -1)
+    return curve_tensor

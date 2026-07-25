@@ -1,0 +1,54 @@
+seed: 42
+
+data:
+  dataset_path: /gpfs/data/fs72205/sbayerle/ML/gather_mega_imp.hdf5
+  cache_dir: /gpfs/data/fs72205/sbayerle/ML/cache
+  use_cache: true
+
+  input:
+    type: curves
+    curves: ["L11"]
+    log: true
+    flatten: true
+
+  target:
+    type: parameters
+    params: ["t", "alpha", "delta", "gamma", "eposs", "eweight"]
+    log_params: ["gamma", "eweight"]
+
+  filters:
+    accdon: 1.0
+
+  normalize_x: true
+  normalize_y: true
+
+
+  train_fraction: 0.7
+  val_fraction: 0.2
+  test_fraction: 0.1
+
+  batch_size: 512
+  num_workers: 0
+  pin_memory: true
+
+model:
+  type: deepsets_regressor
+
+  # Shared point encoder φ:
+  # [L11, temperature] -> point embedding
+  point_hidden_dims: [128, 128, 128]
+
+  # Regression head ρ after set pooling
+  reg_hidden_dims: [256, 128]
+
+  activation: relu
+  dropout: 0.02
+  pooling: mean_max
+
+training:
+  max_epochs: 200
+  lr: 0.001
+  weight_decay: 0.0
+  monitor: val_loss
+  monitor_mode: min
+  save_top_k: 1

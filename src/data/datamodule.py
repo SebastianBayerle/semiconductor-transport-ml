@@ -5,7 +5,10 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 import numpy as np 
 from src.data.dataset_raw import TransportDataset
-from src.data.preprocessing import build_xy_from_specs
+from src.data.preprocessing import (
+    build_xy_from_specs,
+    sample_curve_with_temperature,
+)
 
 class TransportDataModule(L.LightningDataModule):
     """
@@ -133,6 +136,48 @@ class TransportDataModule(L.LightningDataModule):
             X_val = self.scaler_X.transform(X_val)
             X_test = self.scaler_X.transform(X_test)
 
+                # --------------------------------------------------
+        # Optional random temperature-point sampling
+        # --------------------------------------------------
+        sample_cfg = cfg.get("sample_temperature_points")
+        
+        if sample_cfg is not None:
+            if X_train.ndim != 2:
+                raise ValueError(
+                    "Temperature-point sampling currently expects one flattened "
+                    "curve with shape (N, T)."
+                )
+            flatten_output = sample_cfg.get("flatten_output", True)
+        
+            n_points = sample_cfg["n_points"]
+            base_seed = cfg.get("seed", 42)
+            tempaxis = raw_dataset.get_tempaxis()
+        
+            X_train = sample_curve_with_temperature(
+                torch.as_tensor(X_train),
+                tempaxis,
+                n_points=n_points,
+                seed=base_seed,
+                flatten_output=flatten_output,
+            ).numpy()
+        
+            X_val = sample_curve_with_temperature(
+                torch.as_tensor(X_val),
+                tempaxis,
+                n_points=n_points,
+                seed=base_seed + 1,
+                flatten_output=flatten_output,
+            ).numpy()
+        
+            X_test = sample_curve_with_temperature(
+                torch.as_tensor(X_test),
+                tempaxis,
+                n_points=n_points,
+                seed=base_seed + 2,
+                flatten_output=flatten_output,
+            ).numpy()
+
+        
         # --------------------------------------------------
         # 6) Normalize Y using train only, regression only
         # --------------------------------------------------

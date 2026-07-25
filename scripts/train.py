@@ -19,6 +19,8 @@ from pytorch_lightning.plugins.environments import LightningEnvironment
 
 from src.data.datamodule import TransportDataModule
 from src.models.mlp import MLPRegressor, MLPMeanVariance
+from src.models.transformer import SetTransformerRegressor
+from src.models.setmlp import DeepSetsRegressor
 from src.lightning_modules.regression_module import RegressionModule
 from src.lightning_modules.mve_module import MVEModule
 from configs.config import load_config
@@ -52,6 +54,27 @@ def make_model(config, datamodule):
             log_var_max=model_cfg.get("log_var_max", 10.0),
         )
 
+    if model_type == "deepsets_regressor":
+        return DeepSetsRegressor(
+            point_dim=2,
+            output_dim=datamodule.output_dim,
+            point_hidden_dims=model_cfg.get(
+                "point_hidden_dims",
+                [128, 128, 128],
+            ),
+            reg_hidden_dims=model_cfg.get(
+                "reg_hidden_dims",
+                [256, 128],
+            ),
+
+            activation=model_cfg.get("activation", "relu"),
+
+            dropout=model_cfg.get("dropout", 0.0),
+
+            pooling=model_cfg.get("pooling", "mean_max"),
+
+        )
+
     raise ValueError(f"Unknown model type: {model_type}")
 
 
@@ -59,7 +82,10 @@ def make_lightning_module(config, model):
     model_type = config["model"]["type"]
     train_cfg = config["training"]
 
-    if model_type == "mlp_regressor":
+    if model_type in {
+        "mlp_regressor",
+        "deepsets_regressor",
+        "set_transformer_regressor",}:
         return RegressionModule(
             model=model,
             lr=train_cfg.get("lr", 1e-3),
