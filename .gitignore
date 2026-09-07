@@ -68,3 +68,11 @@ configs/mlp_regression_l11_pos_temp_sampled.yaml
 prepared/
 scripts/prepare_experimental_curve.py
 src/evaluation/uncertainty_to_curve.py
+
+# Local dataset comparison scripts and reports
+/scripts/compare_dataset_physicality.py
+/scripts/evaluate_old_model_on_new_only.py
+/configs/compare_gather_datasets_physicality.yaml
+/analysis/dataset_physicality/dataset_physicality_report.json
+/analysis/dataset_physicality/dataset_physicality_anomalies.csv
+/deepsets_temperature_sampling_comparison.csv

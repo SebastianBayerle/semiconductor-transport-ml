@@ -80,6 +80,7 @@ class TransportDataModule(L.LightningDataModule):
             dataset_path=cfg["dataset_path"],
             cache_dir=cfg["cache_dir"],
             use_cache=cfg.get("use_cache", True),
+            mmap_cache=cfg.get("mmap_cache", False),
         )
 
         # --------------------------------------------------
@@ -148,32 +149,38 @@ class TransportDataModule(L.LightningDataModule):
                     "curve with shape (N, T)."
                 )
             flatten_output = sample_cfg.get("flatten_output", True)
-        
+
             n_points = sample_cfg["n_points"]
             base_seed = cfg.get("seed", 42)
             tempaxis = raw_dataset.get_tempaxis()
-        
-            X_train = sample_curve_with_temperature(
-                torch.as_tensor(X_train),
-                tempaxis,
-                n_points=n_points,
-                seed=base_seed,
-                flatten_output=flatten_output,
-            ).numpy()
-        
+
+            n_repeats = sample_cfg.get("n_train_repeats", 1)
+            train_list = [
+                sample_curve_with_temperature(
+                    torch.as_tensor(X_train),
+                    tempaxis,
+                    n_points=n_points,
+                    seed=base_seed + i,
+                    flatten_output=flatten_output,
+                )
+                for i in range(n_repeats)
+            ]
+            X_train = torch.concat(train_list, dim=0).numpy()
+            Y_train = np.concatenate([Y_train] * n_repeats, axis=0)
+
             X_val = sample_curve_with_temperature(
                 torch.as_tensor(X_val),
                 tempaxis,
                 n_points=n_points,
-                seed=base_seed + 1,
+                seed=base_seed + 10_000,
                 flatten_output=flatten_output,
             ).numpy()
-        
+
             X_test = sample_curve_with_temperature(
                 torch.as_tensor(X_test),
                 tempaxis,
                 n_points=n_points,
-                seed=base_seed + 2,
+                seed=base_seed + 20_000,
                 flatten_output=flatten_output,
             ).numpy()
 

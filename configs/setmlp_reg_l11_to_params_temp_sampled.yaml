@@ -25,6 +25,7 @@ data:
   sample_temperature_points:
     n_points: 25
     flatten_output: false
+    n_train_repeats: 100
 
   train_fraction: 0.7
   val_fraction: 0.1
@@ -49,7 +50,7 @@ model:
   pooling: mean_max
 
 training:
-  max_epochs: 200
+  max_epochs: 500
   lr: 0.001
   weight_decay: 0.0
   monitor: val_loss

@@ -7,22 +7,30 @@ import hashlib
 
 class TransportDataset(Dataset):
     """
-    Clean raw dataset for gather_mega_imp.hdf5.
+    Raw loader for gather-style transport HDF5 datasets.
 
     Loads once from HDF5 and caches:
         curves:      (N, 4, 100)  -> [L11, L12, L11B, L12B]
         parameters:  (N, 7)       -> [t, alpha, delta, gamma, eposs, eweight, accdon]
         tempaxis:    (100,)
 
-    No preprocessing is applied here.
+    No task preprocessing is applied here. Set ``mmap_cache=True`` to map
+    cached tensor storage instead of eagerly reading the entire cache into RAM.
     """
 
     curve_names = ["L11", "L12", "L11B", "L12B"] 
     param_names = ["t", "alpha", "delta", "gamma", "eposs", "eweight", "accdon"]
 
-    def __init__(self, dataset_path, cache_dir="cache", use_cache=True):
+    def __init__(
+        self,
+        dataset_path,
+        cache_dir="cache",
+        use_cache=True,
+        mmap_cache=False,
+    ):
         self.dataset_path = os.path.abspath(dataset_path)
         self.cache_dir = os.path.abspath(cache_dir)
+        self.mmap_cache = mmap_cache
         os.makedirs(self.cache_dir, exist_ok=True)
 
         if not os.path.exists(self.dataset_path):
@@ -43,7 +51,20 @@ class TransportDataset(Dataset):
         return f"{base_name}_raw_cache_{path_hash}.pt"
 
     def _load_cache(self):
-        cached = torch.load(self.cache_path, map_location="cpu", weights_only=False)
+        load_kwargs = {
+            "map_location": "cpu",
+            "weights_only": False,
+        }
+        if self.mmap_cache:
+            load_kwargs["mmap"] = True
+
+        try:
+            cached = torch.load(self.cache_path, **load_kwargs)
+        except TypeError:
+            # mmap is unavailable in older PyTorch releases.
+            load_kwargs.pop("mmap", None)
+            cached = torch.load(self.cache_path, **load_kwargs)
+
         self.curves = cached["curves"]
         self.parameters = cached["parameters"]
         self.tempaxis = cached["tempaxis"]
