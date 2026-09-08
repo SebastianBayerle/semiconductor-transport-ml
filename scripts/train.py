@@ -34,6 +34,16 @@ def make_model(config, datamodule):
     model_cfg = config["model"]
     model_type = model_cfg["type"]
 
+    sample_cfg = config["data"].get("sample_temperature_points") or {}
+    if (
+        sample_cfg.get("strategy") == "contiguous_window"
+        and model_type != "deepsets_regressor"
+    ):
+        raise ValueError(
+            "Online contiguous-window sampling requires deepsets_regressor "
+            "in this training entry point; flattened MLP inputs have fixed size."
+        )
+
     if model_type == "mlp_regressor":
         return MLPRegressor(
             in_dim=datamodule.input_dim,
@@ -150,6 +160,7 @@ def save_artifacts(run_dir, config_path, config, datamodule):
         "input_spec": getattr(datamodule, "input_spec", None),
         "target_spec": getattr(datamodule, "target_spec", None),
         "filters": getattr(datamodule, "filters", None),
+        "sample_temperature_points": config["data"].get("sample_temperature_points"),
     }
 
     with open(run_dir / "metadata.yaml", "w") as f:

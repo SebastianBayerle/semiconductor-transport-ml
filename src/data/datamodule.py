@@ -1,13 +1,16 @@
 import torch
 import pytorch_lightning as L
 from torch.utils.data import DataLoader, TensorDataset
-from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 import numpy as np 
 from src.data.dataset_raw import TransportDataset
 from src.data.preprocessing import (
     build_xy_from_specs,
     sample_curve_with_temperature,
+)
+from src.data.sampling import (
+    RandomWindowCollator,
+    sample_curve_with_temperature_window,
 )
 
 class TransportDataModule(L.LightningDataModule):
@@ -33,6 +36,8 @@ class TransportDataModule(L.LightningDataModule):
         self.train_set = None
         self.val_set = None
         self.test_set = None
+        self.train_collator = None
+        self.train_generator = None
 
         self.input_dim = None
         self.output_dim = None
@@ -49,6 +54,38 @@ class TransportDataModule(L.LightningDataModule):
 
         if "target" not in cfg:
             raise ValueError("Config must contain a 'target' spec.")
+
+        sample_cfg = cfg.get("sample_temperature_points")
+        if sample_cfg is not None:
+            strategy = sample_cfg.get("strategy", "random_points")
+            if strategy not in {"random_points", "contiguous_window"}:
+                raise ValueError(f"Unknown temperature sampling strategy: {strategy!r}")
+
+            spec = cfg["input"]
+            if (
+                spec["type"] != "curves"
+                or len(spec.get("curves", [])) != 1
+                or not spec.get("flatten", True)
+                or spec.get("add_first_derivative", False)
+                or spec.get("add_second_derivative", False)
+                or spec.get("temp_min") is not None
+                or spec.get("temp_max") is not None
+            ):
+                raise ValueError(
+                    "Temperature sampling requires one flattened full-axis curve "
+                    "without derivatives or input.temp_min/temp_max cropping."
+                )
+
+            if strategy == "contiguous_window":
+                if sample_cfg.get("flatten_output", False):
+                    raise ValueError("contiguous_window requires flatten_output=False.")
+                if sample_cfg.get("n_train_repeats", 1) != 1:
+                    raise ValueError(
+                        "contiguous_window samples online; remove n_train_repeats "
+                        "or set it to 1. Control the training budget via epochs."
+                    )
+                if "min_points" not in sample_cfg or "max_points" not in sample_cfg:
+                    raise ValueError("contiguous_window requires min_points and max_points.")
 
         target_type = cfg["target"]["type"]
 
@@ -72,6 +109,8 @@ class TransportDataModule(L.LightningDataModule):
     def setup(self, stage=None):
         self._validate_config()
         cfg = self.config
+        self.train_collator = None
+        self.train_generator = None
 
         # --------------------------------------------------
         # 1) Load raw cached dataset
@@ -137,52 +176,78 @@ class TransportDataModule(L.LightningDataModule):
             X_val = self.scaler_X.transform(X_val)
             X_test = self.scaler_X.transform(X_test)
 
-                # --------------------------------------------------
-        # Optional random temperature-point sampling
+        # --------------------------------------------------
+        # Optional temperature sampling (AFTER full-curve normalization)
         # --------------------------------------------------
         sample_cfg = cfg.get("sample_temperature_points")
-        
+
         if sample_cfg is not None:
-            if X_train.ndim != 2:
-                raise ValueError(
-                    "Temperature-point sampling currently expects one flattened "
-                    "curve with shape (N, T)."
-                )
-            flatten_output = sample_cfg.get("flatten_output", True)
-
-            n_points = sample_cfg["n_points"]
-            base_seed = cfg.get("seed", 42)
             tempaxis = raw_dataset.get_tempaxis()
+            if X_train.ndim != 2 or X_train.shape[1] != len(tempaxis):
+                raise ValueError(
+                    "Temperature sampling expects one full curve with shape (N, T) "
+                    "matching the temperature axis."
+                )
+            base_seed = cfg.get("seed", 42)
+            strategy = sample_cfg.get("strategy", "random_points")
 
-            n_repeats = sample_cfg.get("n_train_repeats", 1)
-            train_list = [
-                sample_curve_with_temperature(
-                    torch.as_tensor(X_train),
+            if strategy == "contiguous_window":
+                # Keep training curves intact. Windows are drawn during batching.
+                self.train_collator = RandomWindowCollator(
+                    tempaxis,
+                    min_points=sample_cfg["min_points"],
+                    max_points=sample_cfg["max_points"],
+                    seed=base_seed,
+                    length_distribution=sample_cfg.get("length_distribution", "uniform"),
+                    length_mean=sample_cfg.get("length_mean", 25.0),
+                    length_std=sample_cfg.get("length_std", 20.0),
+                )
+                self.train_generator = torch.Generator().manual_seed(base_seed)
+
+                # Fixed evaluation length and seeded positions give stable metrics,
+                # independent of batching and all training RNG activity.
+                eval_n_points = sample_cfg.get("eval_n_points", sample_cfg["max_points"])
+                X_val = sample_curve_with_temperature_window(
+                    torch.as_tensor(X_val), tempaxis,
+                    n_points=eval_n_points, seed=base_seed + 10_000,
+                ).numpy()
+                X_test = sample_curve_with_temperature_window(
+                    torch.as_tensor(X_test), tempaxis,
+                    n_points=eval_n_points, seed=base_seed + 20_000,
+                ).numpy()
+            else:
+                # Preserve the original offline random-point augmentation.
+                flatten_output = sample_cfg.get("flatten_output", True)
+                n_points = sample_cfg["n_points"]
+                n_repeats = sample_cfg.get("n_train_repeats", 1)
+                train_list = [
+                    sample_curve_with_temperature(
+                        torch.as_tensor(X_train),
+                        tempaxis,
+                        n_points=n_points,
+                        seed=base_seed + i,
+                        flatten_output=flatten_output,
+                    )
+                    for i in range(n_repeats)
+                ]
+                X_train = torch.concat(train_list, dim=0).numpy()
+                Y_train = np.concatenate([Y_train] * n_repeats, axis=0)
+
+                X_val = sample_curve_with_temperature(
+                    torch.as_tensor(X_val),
                     tempaxis,
                     n_points=n_points,
-                    seed=base_seed + i,
+                    seed=base_seed + 10_000,
                     flatten_output=flatten_output,
-                )
-                for i in range(n_repeats)
-            ]
-            X_train = torch.concat(train_list, dim=0).numpy()
-            Y_train = np.concatenate([Y_train] * n_repeats, axis=0)
+                ).numpy()
 
-            X_val = sample_curve_with_temperature(
-                torch.as_tensor(X_val),
-                tempaxis,
-                n_points=n_points,
-                seed=base_seed + 10_000,
-                flatten_output=flatten_output,
-            ).numpy()
-
-            X_test = sample_curve_with_temperature(
-                torch.as_tensor(X_test),
-                tempaxis,
-                n_points=n_points,
-                seed=base_seed + 20_000,
-                flatten_output=flatten_output,
-            ).numpy()
+                X_test = sample_curve_with_temperature(
+                    torch.as_tensor(X_test),
+                    tempaxis,
+                    n_points=n_points,
+                    seed=base_seed + 20_000,
+                    flatten_output=flatten_output,
+                ).numpy()
 
         
         # --------------------------------------------------
@@ -224,7 +289,8 @@ class TransportDataModule(L.LightningDataModule):
         self.val_idx = val_idx
         self.test_idx = test_idx
 
-        self.input_dim = X_train_t.shape[1]
+        # Online windows have no fixed input length; Deep Sets uses point_dim=2.
+        self.input_dim = None if self.train_collator is not None else X_train_t.shape[1]
 
         if cfg["target"]["type"] == "classification":
             self.output_dim = 1
@@ -243,6 +309,8 @@ class TransportDataModule(L.LightningDataModule):
             shuffle=True,
             num_workers=self.config.get("num_workers", 0),
             pin_memory=self.config.get("pin_memory", False),
+            collate_fn=self.train_collator,
+            generator=self.train_generator,
         )
 
     def val_dataloader(self):
