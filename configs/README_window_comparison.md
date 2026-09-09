@@ -1,0 +1,64 @@
+# Contiguous-window Deep Sets versus masked MLP
+
+Both representations use the same index sampler. There is **no interpolation,
+extrapolation, noise, or additional subsampling inside the window**.
+
+- One window length is drawn per training batch.
+- Each curve gets an independent, uniformly selected valid start.
+- Every temperature-grid point between start and end is retained.
+- Validation/test use one precomputed, fixed 38-point window per curve, with
+  separate deterministic seeds. These windows are not specifically 82-630 K.
+
+## Representation
+
+Under `data.sample_temperature_points`, keep `strategy: contiguous_window` and set:
+
+- `representation: set` (default for backwards compatibility):
+  `(batch, window_length, 2)`, with `[normalized L11, normalized log10(T)]` pairs.
+- `representation: masked_mlp`:
+  `(batch, 2*T)`, containing **all T values first, then all T mask flags**.
+  For the current 100-temperature axis this is 200 MLP inputs.
+
+In masked mode, only positions inside the window retain their normalized L11
+values. Other values are zero. Mask entries are exactly 1 inside and 0 outside.
+Zero filling happens **after** signed-log transformation and full-curve,
+training-only standardization. The mask itself is not standardized. Temperature
+coordinates are implicit in the fixed reference-grid positions.
+
+`flatten_output` is a legacy option: omit it (or leave it false) for contiguous
+windows. Use `representation`, not `flatten_output: true`, to select masked inputs.
+
+Full training curves are stored once. The collator formats fresh windows during
+batch assembly. Targets and their normalization remain unchanged. The standard
+MLP implementation needs no changes because it already accepts a configurable
+input dimension. Model/representation mismatches are rejected by `scripts/train.py`.
+
+## Paired pilot configurations
+
+```bash
+python scripts/train.py --config configs/mlp_reg_l11_to_params_masked_windows.yaml
+python scripts/train.py --config configs/setmlp_reg_l11_to_params_matched_windows.yaml
+```
+
+The configs share data processing, splits, seeds, batch size, and training settings:
+
+- Rounded normal lengths: underlying mean 25, std 20, restricted to 1-100 points.
+- Fixed validation/test window length: 38 points.
+- Batch size 512; 500 epochs (116,000 optimizer updates on the current dataset).
+- Learning rate 0.0003, ReLU, no dropout or weight decay, no early stopping.
+- Best and last checkpoints are saved through the normal training script.
+
+The masked MLP uses hidden layers `[1024, 1024, 1024]` (2,311,174 parameters).
+Deep Sets uses encoder `[384, 384, 384]` and head `[1024, 1024]` (2,140,038 parameters).
+This is a comparable-size baseline, not an exactly parameter-matched experiment;
+the MLP has about 8% more parameters. The MLP has not been independently tuned.
+
+To preserve paired observations, keep the **data seed, batch size, worker count,
+sampling settings and training budget** identical. Formatting consumes no random
+numbers. Tests check that both formats contain the same selected indices, values,
+and targets, including with multiple workers. Exact RNG restoration when resuming
+from a checkpoint is not implemented by the collator.
+
+These are fresh-training configs; previous fixed-grid MLP checkpoints cannot accept
+the extra 100 mask inputs unchanged. The Deep Sets-specific tuner remains intended
+for `representation: set`; masked MLP tuning is not added here.

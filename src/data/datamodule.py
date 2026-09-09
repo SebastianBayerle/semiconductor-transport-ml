@@ -60,6 +60,11 @@ class TransportDataModule(L.LightningDataModule):
             strategy = sample_cfg.get("strategy", "random_points")
             if strategy not in {"random_points", "contiguous_window"}:
                 raise ValueError(f"Unknown temperature sampling strategy: {strategy!r}")
+            representation = sample_cfg.get("representation", "set")
+            if representation not in {"set", "masked_mlp"}:
+                raise ValueError("Window representation must be 'set' or 'masked_mlp'.")
+            if representation == "masked_mlp" and strategy != "contiguous_window":
+                raise ValueError("masked_mlp representation requires contiguous_window sampling.")
 
             spec = cfg["input"]
             if (
@@ -78,7 +83,10 @@ class TransportDataModule(L.LightningDataModule):
 
             if strategy == "contiguous_window":
                 if sample_cfg.get("flatten_output", False):
-                    raise ValueError("contiguous_window requires flatten_output=False.")
+                    raise ValueError(
+                        "contiguous_window requires flatten_output=False or omitted; "
+                        "use representation='masked_mlp' for fixed-size masked inputs."
+                    )
                 if sample_cfg.get("n_train_repeats", 1) != 1:
                     raise ValueError(
                         "contiguous_window samples online; remove n_train_repeats "
@@ -192,7 +200,9 @@ class TransportDataModule(L.LightningDataModule):
             strategy = sample_cfg.get("strategy", "random_points")
 
             if strategy == "contiguous_window":
-                # Keep training curves intact. Windows are drawn during batching.
+                # Keep training curves intact. Both representations use exactly
+                # the same sampled indices; only their final formatting differs.
+                representation = sample_cfg.get("representation", "set")
                 self.train_collator = RandomWindowCollator(
                     tempaxis,
                     min_points=sample_cfg["min_points"],
@@ -201,6 +211,7 @@ class TransportDataModule(L.LightningDataModule):
                     length_distribution=sample_cfg.get("length_distribution", "uniform"),
                     length_mean=sample_cfg.get("length_mean", 25.0),
                     length_std=sample_cfg.get("length_std", 20.0),
+                    representation=representation,
                 )
                 self.train_generator = torch.Generator().manual_seed(base_seed)
 
@@ -210,10 +221,12 @@ class TransportDataModule(L.LightningDataModule):
                 X_val = sample_curve_with_temperature_window(
                     torch.as_tensor(X_val), tempaxis,
                     n_points=eval_n_points, seed=base_seed + 10_000,
+                    representation=representation,
                 ).numpy()
                 X_test = sample_curve_with_temperature_window(
                     torch.as_tensor(X_test), tempaxis,
                     n_points=eval_n_points, seed=base_seed + 20_000,
+                    representation=representation,
                 ).numpy()
             else:
                 # Preserve the original offline random-point augmentation.
@@ -289,8 +302,14 @@ class TransportDataModule(L.LightningDataModule):
         self.val_idx = val_idx
         self.test_idx = test_idx
 
-        # Online windows have no fixed input length; Deep Sets uses point_dim=2.
-        self.input_dim = None if self.train_collator is not None else X_train_t.shape[1]
+        if self.train_collator is None:
+            self.input_dim = X_train_t.shape[1]
+        elif self.train_collator.representation == "masked_mlp":
+            # Training storage remains (N, T); the collator emits values + mask.
+            self.input_dim = 2 * X_train_t.shape[1]
+        else:
+            # Point sets have variable length; Deep Sets uses point_dim=2.
+            self.input_dim = None
 
         if cfg["target"]["type"] == "classification":
             self.output_dim = 1

@@ -1,4 +1,4 @@
-"""Contiguous temperature windows for set-model training and evaluation."""
+"""Shared contiguous windows, formatted as point sets or masked MLP inputs."""
 
 import math
 from numbers import Integral, Real
@@ -35,7 +35,12 @@ def _validate_bounds(min_points, max_points, n_temperatures):
         )
 
 
-def _sample_windows(curves, normalized_temp, n_points, generator):
+def _validate_representation(representation):
+    if representation not in {"set", "masked_mlp"}:
+        raise ValueError("Window representation must be 'set' or 'masked_mlp'.")
+
+
+def _sample_window_indices(curves, normalized_temp, n_points, generator):
     if curves.ndim != 2:
         raise ValueError("Expected full curves with shape (batch, T).")
     if curves.shape[1] != len(normalized_temp):
@@ -50,22 +55,42 @@ def _sample_windows(curves, normalized_temp, n_points, generator):
         size=(batch_size,),
         generator=generator,
     )
-    indices = starts[:, None] + torch.arange(n_points)[None, :]
+    return starts[:, None] + torch.arange(n_points)[None, :]
+
+
+def _format_windows(curves, normalized_temp, indices, representation):
+    # Formatting consumes NO randomness: both representations see identical
+    # observations when supplied the same seed, batches, and window settings.
+    if representation == "masked_mlp":
+        mask = torch.zeros_like(curves, dtype=torch.bool)
+        mask.scatter_(dim=1, index=indices, value=True)
+        # Mask AFTER full-curve normalization. Do not multiply by zero, since
+        # that would retain NaNs in unavailable positions at inference time.
+        values = torch.where(mask, curves, torch.zeros_like(curves))
+        return torch.cat([values, mask.to(dtype=curves.dtype)], dim=1)
+
     curve_windows = curves.gather(dim=1, index=indices)
     temperature_windows = normalized_temp.to(dtype=curves.dtype)[indices]
     return torch.stack([curve_windows, temperature_windows], dim=-1)
 
 
-def sample_curve_with_temperature_window(X, tempaxis, n_points, seed=42):
+def sample_curve_with_temperature_window(
+    X, tempaxis, n_points, seed=42, *, representation="set",
+):
     """Precompute one fixed-length, random-position window per CPU curve.
 
-    Returns (N, n_points, 2). A local RNG makes evaluation windows independent
-    of training RNG state, batch size, and DataLoader worker count.
+    Returns (N, n_points, 2) for 'set', or (N, 2*T) for 'masked_mlp'. The latter
+    concatenates [T masked normalized values, T binary availability flags].
+    Every point inside the window is observed; no interpolation is performed.
+    A local RNG makes evaluation windows independent of training RNG state,
+    batch size, and DataLoader worker count, with identical indices in both modes.
     """
+    _validate_representation(representation)
     normalized_temp = _normalize_temperature(tempaxis)
     _validate_bounds(n_points, n_points, len(normalized_temp))
     generator = torch.Generator().manual_seed(seed)
-    return _sample_windows(X, normalized_temp, n_points, generator)
+    indices = _sample_window_indices(X, normalized_temp, n_points, generator)
+    return _format_windows(X, normalized_temp, indices, representation)
 
 
 class RandomWindowCollator:
@@ -77,6 +102,9 @@ class RandomWindowCollator:
     length_mean/length_std describe the underlying, unbounded distribution.
     Starts remain uniform over valid starts for the selected length (not uniform
     temperature coverage). Curves must already be normalized; targets are unchanged.
+    representation='set' returns (batch, length, 2); 'masked_mlp' returns
+    (batch, 2*T) containing full-grid masked values followed by a binary mask.
+    All points inside each contiguous window are retained, without interpolation.
 
     The RNG advances between batches/epochs. Worker-local streams avoid copying
     identical RNG sequences into each worker. Reproducibility assumes the same
@@ -87,7 +115,10 @@ class RandomWindowCollator:
     def __init__(
         self, tempaxis, min_points, max_points, seed=42, *,
         length_distribution="uniform", length_mean=25.0, length_std=20.0,
+        representation="set",
     ):
+        _validate_representation(representation)
+        self.representation = representation
         self.normalized_temp = _normalize_temperature(tempaxis)
         _validate_bounds(min_points, max_points, len(self.normalized_temp))
         self.min_points = min_points
@@ -154,7 +185,10 @@ class RandomWindowCollator:
         curves, targets = default_collate(examples)
         generator = self._get_generator()
         n_points = self._sample_length(generator)
-        points = _sample_windows(
+        indices = _sample_window_indices(
             curves, self.normalized_temp, n_points, generator
         )
-        return points, targets
+        inputs = _format_windows(
+            curves, self.normalized_temp, indices, self.representation
+        )
+        return inputs, targets

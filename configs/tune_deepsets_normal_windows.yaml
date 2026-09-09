@@ -1,0 +1,69 @@
+# Paths are relative to this YAML, not to the shell's working directory.
+base_config: setmlp_reg_l11_to_params_random_windows.yaml
+
+study:
+  name: deepsets_normal_windows_capacity
+  output_root: ../tuning_runs
+  n_trials: 20
+  sampler: tpe              # tpe or random; neither is an exhaustive grid search
+  seed: 42                 # Optuna search seed; model/data seeds come from the base YAML
+  timeout_seconds: null    # Optional study time limit; checked between trials
+
+# Overrides used ONLY during tuning. best_config.yaml restores the base run's
+# training budget/checkpoint settings and applies the winning hyperparameters.
+training:
+  max_epochs: -1            # Disable the epoch cap; compare equal optimizer updates
+  max_steps: 116000         # About 500 epochs for the current online-window dataset
+  early_stopping: false    # Keep update budgets equal; enable for cheaper screening
+  patience: 100            # Validation checks without improvement, when enabled
+  min_delta: 0.0
+  accelerator: auto
+  devices: 1
+  deterministic: true
+  log_every_n_steps: 20
+  gradient_clip_val: 0.0
+
+# Only fields listed here are overridden. Other settings (including the sampling
+# distribution and fixed validation windows) are inherited from base_config.
+# Supported types: categorical, float, int, fixed. Architecture choices are lists.
+search_space:
+  training.lr:
+    type: categorical
+    choices: [0.001, 0.0003]
+    # Alternative continuous search:
+    # type: float
+    # low: 1.0e-5
+    # high: 3.0e-3
+    # log: true
+
+  model.point_hidden_dims:
+    type: categorical
+    choices:
+      - [128, 128, 128]
+      - [256, 256, 256]
+      - [384, 384, 384]
+
+  model.reg_hidden_dims:
+    type: categorical
+    choices:
+      - [256, 128]
+      - [512, 512]
+      - [1024, 1024]
+
+  # Point-encoder and head choices are independent, so intermediate combinations
+  # are explored too. The largest pair has approximately 2.14M parameters.
+  model.activation:
+    type: fixed
+    value: relu
+  model.dropout:
+    type: fixed
+    value: 0.0
+  model.pooling:
+    type: fixed
+    value: mean_max
+  training.weight_decay:
+    type: fixed
+    value: 0.0
+  data.batch_size:
+    type: fixed
+    value: 512

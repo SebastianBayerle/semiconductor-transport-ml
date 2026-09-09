@@ -35,14 +35,20 @@ def make_model(config, datamodule):
     model_type = model_cfg["type"]
 
     sample_cfg = config["data"].get("sample_temperature_points") or {}
-    if (
-        sample_cfg.get("strategy") == "contiguous_window"
-        and model_type != "deepsets_regressor"
-    ):
-        raise ValueError(
-            "Online contiguous-window sampling requires deepsets_regressor "
-            "in this training entry point; flattened MLP inputs have fixed size."
-        )
+    if sample_cfg.get("strategy") == "contiguous_window":
+        representation = sample_cfg.get("representation", "set")
+        required_models = {
+            "set": "deepsets_regressor",
+            "masked_mlp": "mlp_regressor",
+        }
+        if representation not in required_models:
+            raise ValueError(f"Unknown window representation: {representation!r}")
+        required = required_models[representation]
+        if model_type != required:
+            raise ValueError(
+                f"Contiguous-window representation={representation!r} requires {required} "
+                "in this training entry point."
+            )
 
     if model_type == "mlp_regressor":
         return MLPRegressor(
