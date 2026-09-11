@@ -1,4 +1,4 @@
-# Contiguous-window Deep Sets versus masked MLP
+# Contiguous-window Deep Sets, set Transformer and masked MLP
 
 Both representations use the same index sampler. There is **no interpolation,
 extrapolation, noise, or additional subsampling inside the window**.
@@ -38,6 +38,7 @@ input dimension. Model/representation mismatches are rejected by `scripts/train.
 ```bash
 python scripts/train.py --config configs/mlp_reg_l11_to_params_masked_windows.yaml
 python scripts/train.py --config configs/setmlp_reg_l11_to_params_matched_windows.yaml
+python scripts/train.py --config configs/transformer_reg_l11_to_params_matched_windows.yaml
 ```
 
 The configs share data processing, splits, seeds, batch size, and training settings:
@@ -50,8 +51,27 @@ The configs share data processing, splits, seeds, batch size, and training setti
 
 The masked MLP uses hidden layers `[1024, 1024, 1024]` (2,311,174 parameters).
 Deep Sets uses encoder `[384, 384, 384]` and head `[1024, 1024]` (2,140,038 parameters).
-This is a comparable-size baseline, not an exactly parameter-matched experiment;
-the MLP has about 8% more parameters. The MLP has not been independently tuned.
+The set Transformer uses width 256, 2 encoder layers, 4 attention heads and FFN width
+1024 (2,041,606 parameters), with the same `representation: set` as Deep Sets.
+These are comparable-size baselines, not exactly parameter-matched experiments;
+the MLP has about 8% more parameters than Deep Sets, and the Transformer about 5% fewer.
+The Transformer is an untuned pilot; separate MLP tuning results do not change this
+baseline configuration.
+
+The existing Transformer architecture is unchanged: self-attention without positional
+encoding, followed by mean/max pooling and a regression head. It accepts a different
+point count per batch, but does not support padded variable lengths within a batch.
+The encoder layers retain PyTorch's cloned initial weights (separate parameters).
+Transformer support is available in both `scripts/train.py` and `scripts/tunev2.py`.
+The tuning example `configs/tune_transformer_normal_windows.yaml` searches width,
+depth, learning rate and weight decay while keeping these data settings fixed.
+
+For Transformer training, AdamW applies `training.weight_decay` to weights other than
+LayerNorm parameters. All biases (including attention projection biases) and all
+LayerNorm parameters receive zero decay. The policy is saved in Lightning checkpoint
+hyperparameters. MLP and Deep Sets retain their existing uniform-decay behavior.
+The matched pilot uses zero weight decay, so this grouping changes training only when
+a nonzero value is selected.
 
 To preserve paired observations, keep the **data seed, batch size, worker count,
 sampling settings and training budget** identical. Formatting consumes no random
@@ -60,5 +80,12 @@ and targets, including with multiple workers. Exact RNG restoration when resumin
 from a checkpoint is not implemented by the collator.
 
 These are fresh-training configs; previous fixed-grid MLP checkpoints cannot accept
-the extra 100 mask inputs unchanged. The Deep Sets-specific tuner remains intended
-for `representation: set`; masked MLP tuning is not added here.
+the extra 100 mask inputs unchanged. The shared tuner now supports both representations:
+
+```bash
+python scripts/tunev2.py --tuning-config configs/tune_mlp_masked_windows.yaml
+python scripts/tunev2.py --tuning-config configs/tune_transformer_normal_windows.yaml
+```
+
+See [README_tuning.md](README_tuning.md) for search spaces, duplicate handling,
+checkpoint saving and direct evaluation artifacts.

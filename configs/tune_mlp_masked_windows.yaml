@@ -1,0 +1,80 @@
+# All paths are relative to this tuning YAML.
+# Data, normalization, window sampling and seeds remain fixed by the base config.
+base_config: mlp_reg_l11_to_params_masked_windows.yaml
+
+study:
+  name: mlp_masked_windows_broad
+  output_root: ../tuning_runs
+  n_trials: 30
+  sampler: tpe
+  seed: 42
+  reuse_duplicates: true
+  timeout_seconds: null
+
+checkpointing:
+  enabled: true             # One exact best-validation checkpoint per trained trial
+  save_last: false          # Set true to also retain each trial's final weights
+  save_weights_only: false  # False includes optimizer state; true reduces disk usage
+
+training:
+  # Same pilot budget as the earlier Deep Sets/MLP comparison.
+  max_epochs: -1
+  max_steps: 116000
+  early_stopping: false
+  patience: 100
+  min_delta: 0.0
+  accelerator: auto
+  devices: 1
+  deterministic: true
+  log_every_n_steps: 20
+  gradient_clip_val: 0.0
+
+search_space:
+  model.hidden_dims:
+    type: categorical
+    choices:
+      # Original reference architectures
+      - [512, 512]
+      - [512, 512, 512]
+      - [1024, 1024]
+      - [1024, 1024, 1024]
+      - [1024, 512, 256]
+      - [2048, 1024]
+      # Deeper networks
+      - [1024, 1024, 1024, 1024]
+      - [1024, 1024, 1024, 1024, 1024, 1024]
+      # Wider networks with increasing depth
+      - [2048, 2048]
+      - [2048, 2048, 2048]
+      - [2048, 2048, 2048, 2048]
+      - [4096, 4096]
+      - [4096, 4096, 4096]
+      # Wide input layers with a tapered head
+      - [4096, 2048, 2048, 1024]
+
+  training.lr:
+    type: float
+    low: 1.0e-5
+    high: 3.0e-3
+    log: true
+
+  model.activation:
+    type: categorical
+    choices: [relu, gelu]
+
+  model.dropout:
+    type: float
+    low: 0.0
+    high: 0.2
+
+  training.weight_decay:
+    type: float
+    low: 1.0e-8
+    high: 1.0e-3
+    log: true
+    # Includes the neighborhood of the successful specialist MLP's ~3e-7.
+    # The already-trained zero-weight-decay run remains a separate baseline.
+
+  data.batch_size:
+    type: fixed
+    value: 512

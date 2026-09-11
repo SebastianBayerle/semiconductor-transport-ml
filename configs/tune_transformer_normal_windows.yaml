@@ -1,0 +1,64 @@
+# All paths are relative to this tuning YAML.
+# The base fixes data, normal-window sampling, seeds, ReLU and zero dropout.
+base_config: transformer_reg_l11_to_params_matched_windows.yaml
+
+study:
+  name: transformer_normal_windows_100epochs_depth8
+  output_root: ../tuning_runs
+  n_trials: 30
+  sampler: tpe
+  seed: 42
+  reuse_duplicates: true
+  timeout_seconds: null
+
+checkpointing:
+  enabled: true
+  save_last: false
+  save_weights_only: false
+
+training:
+  # Short screening budget: 100 epochs x 232 updates/epoch at batch size 512.
+  # Promising configurations should later be confirmed with longer training.
+  max_epochs: -1
+  max_steps: 23200
+  early_stopping: false
+  accelerator: auto
+  devices: 1
+  deterministic: true
+  log_every_n_steps: 20
+  gradient_clip_val: 0.0
+
+search_space:
+  model.hidden_dim:
+    type: categorical
+    choices: [128, 256, 512,1024]
+
+  model.num_layers:
+    type: categorical
+    choices: [2, 4, 6, 8]
+
+  # Deterministic relationships, not independent Optuna search dimensions.
+  model.feedforward_dim:
+    type: derived
+    source: model.hidden_dim
+    multiplier: 4
+
+  model.num_heads:
+    type: derived
+    source: model.hidden_dim
+    divisor: 64
+
+  training.lr:
+    type: float
+    low: 1.0e-5
+    high: 1.0e-3
+    log: true
+
+  training.weight_decay:
+    type: categorical
+    choices: [0.0, 1.0e-6, 1.0e-5, 1.0e-4, 1.0e-3, 1.0e-2]
+    # Transformer biases and LayerNorm parameters always receive zero decay.
+
+  data.batch_size:
+    type: fixed
+    value: 512

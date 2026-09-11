@@ -2,12 +2,18 @@
 base_config: setmlp_reg_l11_to_params_random_windows.yaml
 
 study:
-  name: deepsets_normal_windows_capacity
+  name: deepsets_normal_windows_capacity_grid
   output_root: ../tuning_runs
-  n_trials: 20
-  sampler: tpe              # tpe or random; neither is an exhaustive grid search
+  n_trials: 18             # 3 encoders x 3 heads x 2 learning rates, each once
+  sampler: grid            # Explicit categorical/fixed spaces only
+  reuse_duplicates: true   # Also prevents retraining exact proposals with tpe/random
   seed: 42                 # Optuna search seed; model/data seeds come from the base YAML
   timeout_seconds: null    # Optional study time limit; checked between trials
+
+checkpointing:
+  enabled: true            # Keep one best.ckpt per trained trial
+  save_last: false
+  save_weights_only: false # Include optimizer state as well as model weights
 
 # Overrides used ONLY during tuning. best_config.yaml restores the base run's
 # training budget/checkpoint settings and applies the winning hyperparameters.
@@ -30,7 +36,7 @@ search_space:
   training.lr:
     type: categorical
     choices: [0.001, 0.0003]
-    # Alternative continuous search:
+    # Alternative continuous search (also change study.sampler to tpe):
     # type: float
     # low: 1.0e-5
     # high: 3.0e-3

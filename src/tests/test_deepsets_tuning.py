@@ -61,7 +61,7 @@ class TuningConfigTests(unittest.TestCase):
         self.assertEqual(result["training"]["lr"], 0.0003)
         self.assertEqual(result["training"]["max_steps"], 116000)
         self.assertEqual(result["training"]["max_epochs"], -1)
-        self.assertEqual(result["training"]["save_top_k"], 0)
+        self.assertEqual(result["training"]["save_top_k"], 1)
         self.assertFalse(result["training"]["early_stopping"])
         self.assertEqual(result["data"], self.base["data"])
         self.assertEqual(self.base, before_base)
@@ -77,6 +77,7 @@ class TuningConfigTests(unittest.TestCase):
         self.assertEqual(result["model"]["point_hidden_dims"], [384, 384, 384])
 
     def test_float_int_fixed_and_inheritance(self):
+        self.tuning["study"]["sampler"] = "tpe"
         self.tuning["search_space"] = {
             "training.lr": {"type": "float", "low": 1e-5, "high": 1e-3, "log": True},
             "model.dropout": {"type": "float", "low": 0.0, "high": 0.2, "step": 0.05},

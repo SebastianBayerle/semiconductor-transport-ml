@@ -37,17 +37,17 @@ def make_model(config, datamodule):
     sample_cfg = config["data"].get("sample_temperature_points") or {}
     if sample_cfg.get("strategy") == "contiguous_window":
         representation = sample_cfg.get("representation", "set")
-        required_models = {
-            "set": "deepsets_regressor",
-            "masked_mlp": "mlp_regressor",
+        allowed_models = {
+            "set": ("deepsets_regressor", "set_transformer_regressor"),
+            "masked_mlp": ("mlp_regressor",),
         }
-        if representation not in required_models:
+        if representation not in allowed_models:
             raise ValueError(f"Unknown window representation: {representation!r}")
-        required = required_models[representation]
-        if model_type != required:
+        allowed = allowed_models[representation]
+        if model_type not in allowed:
             raise ValueError(
-                f"Contiguous-window representation={representation!r} requires {required} "
-                "in this training entry point."
+                f"Contiguous-window representation={representation!r} requires "
+                f"{' or '.join(allowed)} in this training entry point."
             )
 
     if model_type == "mlp_regressor":
@@ -68,6 +68,20 @@ def make_model(config, datamodule):
             dropout=model_cfg.get("dropout", 0.0),
             log_var_min=model_cfg.get("log_var_min", -10.0),
             log_var_max=model_cfg.get("log_var_max", 10.0),
+        )
+
+    if model_type == "set_transformer_regressor":
+        return SetTransformerRegressor(
+            output_dim=datamodule.output_dim,
+            point_dim=model_cfg.get("point_dim", 2),
+            hidden_dim=model_cfg.get("hidden_dim", 128),
+            num_heads=model_cfg.get("num_heads", 4),
+            num_layers=model_cfg.get("num_layers", 2),
+            feedforward_dim=model_cfg.get("feedforward_dim"),
+            dropout=model_cfg.get("dropout", 0.1),
+            pooling=model_cfg.get("pooling", "mean_max"),
+            activation=model_cfg.get("activation", "gelu"),
+            norm_first=model_cfg.get("norm_first", True),
         )
 
     if model_type == "deepsets_regressor":
@@ -101,11 +115,13 @@ def make_lightning_module(config, model):
     if model_type in {
         "mlp_regressor",
         "deepsets_regressor",
-        "set_transformer_regressor",}:
+        "set_transformer_regressor",
+    }:
         return RegressionModule(
             model=model,
             lr=train_cfg.get("lr", 1e-3),
             weight_decay=train_cfg.get("weight_decay", 0.0),
+            exclude_bias_and_norm_from_weight_decay=(model_type == "set_transformer_regressor"),
         )
 
     if model_type == "mlp_mve":

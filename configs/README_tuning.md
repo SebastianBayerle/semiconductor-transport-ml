@@ -1,43 +1,66 @@
-# Deep Sets tuning
+# YAML-driven MLP, Deep Sets and set Transformer tuning
 
-`scripts/tunev2.py` reads search ranges and study settings from a tuning YAML:
+`scripts/tunev2.py` supports `mlp_regressor`, `deepsets_regressor`, and
+`set_transformer_regressor`. The base training YAML selects the model; the tuning
+YAML supplies the search space.
+The separate legacy `scripts/tune_mlp.py` is unchanged.
 
 ```bash
+python scripts/tunev2.py --tuning-config configs/tune_mlp_masked_windows.yaml
 python scripts/tunev2.py --tuning-config configs/tune_deepsets_normal_windows.yaml
+python scripts/tunev2.py --tuning-config configs/tune_transformer_normal_windows.yaml
 ```
 
-This does **not** change `scripts/tune_mlp.py`, the separate legacy MLP tuner.
+The MLP example searches architectures, learning rate, activation, dropout and
+weight decay while fixing batch size, data, and normal-window sampling. The
+Deep Sets example enumerates its 18 discrete capacity/learning-rate combinations.
+The Transformer example searches width/depth, learning rate and weight decay with
+coupled FFN width and head count (see below). All three examples enable checkpoint
+saving. MLP/Deep Sets use 116,000 updates per trained trial; the Transformer screening
+config uses 23,200 updates (100 epochs on the current dataset at batch size 512).
 
 ## Configuration
 
-- `base_config`: normal training YAML with `data`, `model`, and `training` sections.
-- `study`: `name`, `output_root`, `n_trials`, `sampler` (`tpe` or `random`), `seed`,
-  and optional `timeout_seconds`. Trials run sequentially. A timeout is checked
-  between trials, not used to interrupt an active training run.
-- `training`: trial-only overrides. Supported fields are `max_epochs`, `max_steps`,
-  `early_stopping`, `patience`, `min_delta`, `accelerator`, `devices`, `deterministic`,
+- `base_config`: ordinary training YAML with `data`, `model`, and `training` sections.
+- `study`: `name`, `output_root`, `n_trials`, `sampler` (`tpe`, `random`, or `grid`),
+  `seed`, `reuse_duplicates` (default true), and optional `timeout_seconds`.
+- `training`: trial-only overrides: `max_epochs`, `max_steps`, `early_stopping`,
+  `patience`, `min_delta`, `accelerator`, `devices`, `deterministic`,
   `log_every_n_steps`, and `gradient_clip_val`.
-- `search_space`: maps dotted configuration field names to distributions.
+- `checkpointing`: `enabled`, `save_last`, and `save_weights_only` (all default false).
+- `search_space`: dotted configuration fields mapped to search specifications.
 
 `base_config` and `study.output_root` paths are relative to the **tuning YAML**.
 CLI `--config` optionally overrides the base training YAML, relative to the current
-working directory. `--n-trials` and `--study-name` can also override YAML settings.
+working directory. `--n-trials` and `--study-name` override their YAML settings.
+Trials run sequentially in a new timestamped study directory. The timeout is checked
+between trials, not used to interrupt active training. Existing studies are not resumed.
 
-Supported search fields:
+### Search fields and distributions
 
-- `training.lr`, `training.weight_decay`
-- `data.batch_size`
-- `model.point_hidden_dims`, `model.reg_hidden_dims`
-- `model.activation`, `model.dropout`, `model.pooling`
+Common fields:
 
-The dataset, task, splits, sampling strategy, and validation windows are deliberately
-not searchable: objective values should refer to the same validation problem.
-Fields omitted from the search space retain their base-config values.
+- `training.lr`, `training.weight_decay`, `data.batch_size`
+- `model.activation`, `model.dropout`
 
-### Distribution examples
+Model-specific fields:
+
+- MLP: `model.hidden_dims`
+- Deep Sets: `model.point_hidden_dims`, `model.reg_hidden_dims`, `model.pooling`
+- Transformer: `model.hidden_dim`, `model.num_layers`, `model.feedforward_dim`,
+  `model.num_heads`, `model.pooling`, `model.norm_first`
+
+Fields for the wrong model are rejected, not silently ignored. The dataset, task,
+splits, sampling settings and validation inputs are deliberately not searchable.
+Unspecified fields retain their base-config values.
 
 ```yaml
 search_space:
+  model.hidden_dims:
+    type: categorical
+    choices:
+      - [512, 512]
+      - [1024, 1024, 1024]
   training.lr:
     type: float
     low: 1.0e-5
@@ -49,60 +72,142 @@ search_space:
     high: 0.2
     step: 0.05
   data.batch_size:
-    type: int
-    low: 256
-    high: 1024
-    step: 256
-  model.point_hidden_dims:
-    type: categorical
-    choices:
-      - [128, 128, 128]
-      - [384, 384, 384]
-  model.activation:
-    type: categorical
-    choices: [relu, gelu]
-  model.pooling:
     type: fixed
-    value: mean_max
+    value: 512
 ```
 
-Architecture choices are encoded as JSON strings in Optuna's database, then decoded
-back to integer lists in emitted training configs. Legacy comma-separated strings
-are also accepted as architecture choices in YAML. Numeric `log` and `step` follow
-Optuna's constraints (e.g. logarithmic float sampling cannot also specify a step).
+`int` specifications also support `low`, `high`, `step`, and `log`. Optuna's numeric
+constraints apply (e.g. logarithmic float sampling cannot specify a step).
+Architectures are integer lists; legacy comma-separated strings are also accepted.
+They are encoded as JSON strings in Optuna storage and decoded in training configs.
+Duplicate categorical choices, including equivalent architecture spellings, are rejected.
 
-## Training budgets and outputs
+### Coupled Transformer dimensions
 
-Set `max_epochs: -1` and a positive `max_steps` for an update-based budget. Alternatively,
-set a positive `max_epochs`; if both limits are positive, whichever is reached first
-ends the trial. Disable early stopping to keep update budgets comparable. If a step
-budget ends mid-epoch, the tuner explicitly validates the final weights as well.
-A trial fails if no finite validation loss is obtained; sanity-check losses are
-never used as objectives.
+`configs/tune_transformer_normal_windows.yaml` defines:
 
-The example compares smaller/larger networks and two learning rates, holding other
-settings fixed. Encoder and head choices are independent. TPE/random search can
-repeat configurations; `n_trials` is not a promise to enumerate a grid.
+- `hidden_dim`: 128, 256, 512
+- `num_layers`: 2, 4, 6, 8
+- `feedforward_dim`: 4 x hidden_dim (512, 1024, 2048)
+- `num_heads`: hidden_dim / 64 (2, 4, 8)
+- Learning rate: log-uniform 1e-5 to 1e-3
+- Weight decay: 0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2
 
-Every study creates a new timestamped folder under `study.output_root`, containing:
+The two coupled dimensions use YAML-derived specifications, not independent trials:
 
-- `base_config.yaml` and `tuning_config.yaml`: snapshots including CLI overrides;
-  the saved tuning YAML references the saved base snapshot.
-- `study.db` and `trials.csv`: Optuna results (including failed GPU-OOM trials).
-- `trial_XXXX/config.yaml`, `metrics.yaml`, and TensorBoard logs: effective settings,
-  parameter counts, best validation loss/epoch/update, and total optimizer updates.
-- `best_trial.yaml`: winning parameters and metadata.
-- `best_config.yaml`: winning parameters with the **base training budget and
-  checkpoint settings**, suitable for `scripts/train.py`.
+```yaml
+search_space:
+  model.hidden_dim:
+    type: categorical
+    choices: [128, 256, 512]
+  model.num_layers:
+    type: categorical
+    choices: [2, 4, 6, 8]
+  model.feedforward_dim:
+    type: derived
+    source: model.hidden_dim
+    multiplier: 4
+  model.num_heads:
+    type: derived
+    source: model.hidden_dim
+    divisor: 64
+```
 
-The objective is the best `val_loss` observed during training, excluding sanity
-checks. Test data are never evaluated for model selection. Tuning does not save
-model checkpoints; the best model must be retrained using `best_config.yaml`:
+Derivations are evaluated after ordinary suggestions, regardless of YAML field order.
+They support only these two Transformer targets with `source: model.hidden_dim`;
+`multiplier` and `divisor` are positive integers, each defaulting to 1. The result must
+be an exact positive integer, and the head count must divide the hidden width.
+No arbitrary expressions or chained derivations are evaluated. Fixed/categorical/int
+specifications are also supported for independent Transformer dimensions.
+
+Trial configs, metadata and `best_config.yaml` contain the **resolved integer values**.
+Derived fields are absent from Optuna's sampled parameters and add no grid dimension.
+The optimizer setup is shared with `scripts/train.py`: AdamW excludes Transformer
+biases and LayerNorm parameters from weight decay. MLP/Deep Sets behavior is unchanged.
+
+The example keeps ReLU, zero dropout, batch size 512 and normal-window data settings
+fixed. It starts with 30 TPE trials, not exhaustive coverage of the 12 architectures
+and 6 decay choices plus continuous learning rates. Its 23,200-update budget is for
+screening; deeper/slower-learning candidates may need longer confirmation runs.
+It uses a constant learning rate; no warmup or scheduler is added. For longer-budget
+studies change `training.max_steps` to 116000, 232000 or 464000 (500, 1000 or 2000
+epochs at batch size 512), keeping `max_epochs: -1`. This starts a **new study**, not
+a resume. The shorter budget does not guarantee all 30 trials fit a 12-hour allocation.
+
+### Avoiding repeated training
+
+**Grid search:** use `categorical`, `fixed` and optionally `derived` specifications. List numeric
+values explicitly under `choices`. Every categorical combination is visited at most
+once in this sequential runner. `n_trials` is capped at the grid size; a smaller
+number or timeout runs only part of the grid. An all-fixed space has one combination.
+The Deep Sets example has 3 encoder choices x 3 head choices x 2 learning rates = 18.
+
+**TPE/random:** suitable for continuous or mixed search spaces. With
+`study.reuse_duplicates: true`, exact repeated effective configurations reuse a
+finite completed result from the **same study** instead of retraining. The signature
+includes model/data/training settings, seeds, budget and checkpoint options.
+
+Reused trials have `reused_from_trial`, `optimizer_steps: 0`, and
+`source_optimizer_steps` attributes. Their `artifact_dir` and checkpoint paths point
+to the original trained trial; their own folder contains the proposed config and
+metrics. Missing required checkpoints/preprocessing artifacts trigger retraining.
+Failed/nonfinite results are not reused. Repeated proposals still count toward
+`n_trials`; this option saves compute but does not guarantee that all proposals are
+unique. Set it false for intentional repeat training. New seed experiments should
+normally be separate studies; deterministic repetitions are not seed-robustness tests.
+
+## Representation and budgets
+
+The tuner checks actual collated inputs, without advancing the training sampler:
+
+- Deep Sets and set Transformer require `(batch, n_points, 2)`.
+- MLP requires `(batch, input_dim)`: ordinary flat inputs, precomputed flattened
+  point pairs, or online `representation: masked_mlp` windows are supported.
+
+Set `max_epochs: -1` and a positive `max_steps` for an update-based budget. If both
+limits are positive, whichever is reached first ends training. Disable early stopping
+to keep update budgets comparable. A mid-epoch step cutoff triggers a final validation
+of those weights. The objective is the best finite `val_loss`, excluding sanity checks.
+Test data are not evaluated during tuning.
+
+## Checkpoints and artifacts
+
+```yaml
+checkpointing:
+  enabled: true
+  save_last: false
+  save_weights_only: false
+```
+
+When enabled, the metric-tracking callback writes/replaces `checkpoints/best.ckpt`
+whenever validation improves, including a final mid-epoch-cutoff validation. This
+checkpoint corresponds to the objective value, not just the last epoch. Optional
+`last.ckpt` holds the final weights. Weight-only checkpoints omit optimizer state;
+otherwise full Lightning checkpoints are saved. Exact restoration of online window
+RNG state on training resume is still not implemented by the data collator.
+
+Each trained trial contains:
+
+- `config.yaml`: effective hyperparameters and trial training budget.
+- `metadata.yaml`: model type, architecture, parameter count, input/output dimensions,
+  representation, temperature axis and preprocessing specs.
+- `scalers.pkl` and `split_indices.pkl`: training scalers and original-curve splits.
+- `metrics.yaml`: objective, best epoch/update, actual optimizer updates and checkpoint paths.
+- TensorBoard logs and optional checkpoint files.
+
+Study-level outputs are `base_config.yaml`, `tuning_config.yaml`, `study.db`,
+`trials.csv`, `best_trial.yaml`, and `best_config.yaml`. The saved tuning config
+references the saved base snapshot. `best_trial.yaml` records the winning checkpoint
+and artifact directory for direct evaluation. No rerun is needed when saving was enabled.
+For checkpoint loading, construct the model from the **source trial's config.yaml**
+and dimensions in **metadata.yaml**, then load the Lightning module's saved state.
+
+`best_config.yaml` instead restores the **base training budget and checkpoint settings**
+while applying winning hyperparameters, so it is a fresh-retraining configuration:
 
 ```bash
 python scripts/train.py --config tuning_runs/<study>/best_config.yaml
 ```
 
-The study seed controls Optuna proposals. Model initialization uses the base top-level
-`seed`; data splits/windows use `data.seed` (inheriting the top-level seed when absent).
-Online window collation and the older precomputed random-point inputs are both supported.
+The study seed controls search proposals. Model initialization uses the base top-level
+`seed`; data uses `data.seed` (inheriting the top-level seed when absent).
