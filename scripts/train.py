@@ -197,7 +197,20 @@ def main():
         required=True,
         help="Path to YAML config file.",
     )
+    parser.add_argument(
+        "--resume",
+        type=Path,
+        metavar="CHECKPOINT",
+        help=(
+            "Resume a trusted full Lightning checkpoint (e.g. checkpoints/last.ckpt), "
+            "including optimizer and epoch/step state. max_epochs is the total target, "
+            "not additional epochs. Outputs go to a new run directory."
+        ),
+    )
     args = parser.parse_args()
+    resume_path = args.resume.expanduser().resolve() if args.resume is not None else None
+    if resume_path is not None and not resume_path.is_file():
+        parser.error(f"Resume checkpoint does not exist: {resume_path}")
 
     config_path = Path(args.config)
     config = load_config(config_path)
@@ -267,7 +280,16 @@ def main():
     # --------------------------------------------------
     # Train
     # --------------------------------------------------
-    trainer.fit(lit_model, datamodule=datamodule)
+    if resume_path is not None:
+        print(f"Resuming training state from: {resume_path}")
+        print("max_epochs is the total target; online sampling RNG is not restored exactly.")
+        with (run_dir / "resume.yaml").open("w") as file:
+            yaml.safe_dump({"checkpoint": str(resume_path)}, file)
+    trainer.fit(
+        lit_model,
+        datamodule=datamodule,
+        ckpt_path=str(resume_path) if resume_path is not None else None,
+    )
 
     # --------------------------------------------------
     # Validate/test best checkpoint

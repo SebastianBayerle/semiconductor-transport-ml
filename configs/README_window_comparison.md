@@ -87,5 +87,28 @@ python scripts/tunev2.py --tuning-config configs/tune_mlp_masked_windows.yaml
 python scripts/tunev2.py --tuning-config configs/tune_transformer_normal_windows.yaml
 ```
 
+## Continuing an interrupted training run
+
+```bash
+python scripts/train.py --config configs/transformer_l11_to_params_best_1024x6_1500epochs.yaml --resume runs/20260911_111514_transformer_l11_to_params_best_1024x6_1500epochs/checkpoints/last.ckpt
+```
+
+`--resume` restores a trusted full Lightning checkpoint's model, optimizer, and
+training progress. Use `last.ckpt` for the latest saved progress; weights-only
+checkpoints cannot resume optimizer state. `training.max_epochs` is the **total**
+target (1500 here), not an additional epoch count. Set it above the saved progress.
+Keep the architecture, data, seeds and optimizer configuration compatible with the
+source run. In particular, changing the YAML learning rate does not override the
+optimizer learning rate restored from the checkpoint. Dataset splits/scalers are
+reconstructed from the config, so the underlying dataset must also be unchanged.
+
+Outputs, TensorBoard logs and checkpoints go into a **new timestamped run**;
+`resume.yaml` records the source checkpoint. The original run is not overwritten.
+Lightning resets most checkpoint-ranking state when the checkpoint directory
+changes, so keep the original best checkpoint for comparison with the continuation.
+The online window sampler/data-loader RNG state is not restored exactly: this is
+training-state continuation, not bitwise reproduction of an uninterrupted run.
+Without `--resume`, training still starts from scratch.
+
 See [README_tuning.md](README_tuning.md) for search spaces, duplicate handling,
 checkpoint saving and direct evaluation artifacts.

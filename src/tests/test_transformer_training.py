@@ -170,6 +170,15 @@ class TransformerTrainingTests(unittest.TestCase):
         self.assertEqual(len(optimizer.param_groups), 1)
         self.assertEqual(optimizer.param_groups[0]["weight_decay"], 0.0)
 
+    def test_resume_rejects_missing_checkpoint_before_creating_run(self):
+        with TemporaryDirectory() as temporary, patch("scripts.train.make_run_dir") as make_run:
+            missing = str(Path(temporary) / "missing.ckpt")
+            with patch("sys.argv", ["train.py", "--config", "unused.yaml", "--resume", missing]):
+                with self.assertRaises(SystemExit) as error:
+                    main()
+            self.assertEqual(error.exception.code, 2)
+            make_run.assert_not_called()
+
     def test_training_cli_saves_and_evaluates_checkpoints(self):
         generator = torch.Generator().manual_seed(9)
         curves = torch.rand(40, 4, 100, generator=generator) * 100
@@ -216,6 +225,50 @@ class TransformerTrainingTests(unittest.TestCase):
             self.assertEqual(len(loaded.configure_optimizers().param_groups), 2)
             for artifact in ("config.yaml", "scalers.pkl", "split_indices.pkl", "metadata.yaml"):
                 self.assertTrue((runs[0] / artifact).is_file())
+
+            # Resume into a separate run: restore weights/Adam state, then train
+            # just epoch 3 (four more batches), not three additional epochs.
+            source = runs[0] / "checkpoints/last.ckpt"
+            source_bytes = source.read_bytes()
+            config["experiment_name"] = "resumed_transformer"
+            config["training"]["max_epochs"] = 3
+            with path.open("w") as file:
+                yaml.safe_dump(config, file)
+            restored = []
+
+            def check_restored(module):
+                self.assertEqual(module.trainer.global_step, 8)
+                for key, value in module.state_dict().items():
+                    torch.testing.assert_close(value.cpu(), last["state_dict"][key], rtol=0, atol=0)
+                state = module.trainer.optimizers[0].state_dict()
+                self.assertEqual(state["param_groups"], last["optimizer_states"][0]["param_groups"])
+                for key, values in state["state"].items():
+                    for name, value in values.items():
+                        torch.testing.assert_close(
+                            value.cpu(), last["optimizer_states"][0]["state"][key][name],
+                            rtol=0, atol=0,
+                        )
+                restored.append(True)
+
+            with patch("src.data.datamodule.TransportDataset", return_value=raw), patch(
+                "sys.argv", ["train.py", "--config", str(path), "--resume", str(source)],
+            ), patch.object(RegressionModule, "on_train_start", check_restored):
+                main()
+            self.assertEqual(restored, [True])
+            resumed = next(p for p in (root / "runs").iterdir() if p != runs[0])
+            checkpoint = torch.load(resumed / "checkpoints/last.ckpt", map_location="cpu", weights_only=False)
+            self.assertEqual(checkpoint["global_step"], 12)
+            self.assertEqual(checkpoint["epoch"], 2)
+            self.assertTrue(all(
+                state["step"].item() == 12 for state in checkpoint["optimizer_states"][0]["state"].values()
+            ))
+            self.assertEqual(source.read_bytes(), source_bytes)
+            with (resumed / "resume.yaml").open() as file:
+                self.assertEqual(yaml.safe_load(file)["checkpoint"], str(source.resolve()))
+            with (resumed / "final_metrics.yaml").open() as file:
+                result = yaml.safe_load(file)
+            self.assertTrue(Path(result["best_checkpoint"]).is_file())
+            self.assertTrue(np.isfinite(result["test_metrics"][0]["test_loss"]))
 
 
 if __name__ == "__main__":
