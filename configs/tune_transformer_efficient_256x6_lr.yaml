@@ -1,0 +1,35 @@
+# Paths are relative to this YAML. Base: winning efficient trial 0013.
+# Fix architecture, weight decay, data and seeds; vary ONLY the learning rate.
+base_config: transformer_l11_to_params_efficient_256x6_4500epochs.yaml
+
+study:
+  name: transformer_efficient_256x6_lr_500epochs
+  output_root: ../tuning_runs
+  n_trials: 5
+  sampler: grid
+  seed: 42
+  reuse_duplicates: true
+  timeout_seconds: null
+
+checkpointing:
+  enabled: true
+  save_last: false
+  save_weights_only: false
+
+training:
+  # Equal epoch/update budgets: 500 epochs = 116000 updates at batch size 512
+  # on the current dataset. No early stopping or additional step cap.
+  max_epochs: 500
+  max_steps: -1
+  early_stopping: false
+  accelerator: auto
+  devices: 1
+  deterministic: true
+  log_every_n_steps: 20
+  gradient_clip_val: 0.0
+
+search_space:
+  training.lr:
+    type: categorical
+    # Include the exact trial-0013 baseline, plus lower/higher rates.
+    choices: [1.5e-4, 2.0e-4, 0.00028521953430195036, 4.0e-4, 6.0e-4]

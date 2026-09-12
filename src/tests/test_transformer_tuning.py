@@ -82,6 +82,37 @@ class TransformerTuningConfigTests(unittest.TestCase):
         self.assertIsInstance(model, SetTransformerRegressor)
         self.assertEqual(sum(p.numel() for p in model.parameters()), 2041606)
 
+    def test_efficient_lr_grid_preserves_architecture_and_export_budget(self):
+        path = ROOT / "configs/tune_transformer_efficient_256x6_lr.yaml"
+        tuning = read_yaml(path)
+        base = read_yaml(path.parent / tuning["base_config"])
+        validate_tuning_config(base, tuning)
+        rates = [1.5e-4, 2.0e-4, 0.00028521953430195036, 4.0e-4, 6.0e-4]
+        self.assertEqual(grid_search_space(tuning), {"training.lr": rates})
+        self.assertEqual(tuning["study"]["sampler"], "grid")
+        self.assertEqual(tuning["study"]["n_trials"], len(rates))
+        self.assertIn(base["training"]["lr"], rates)
+        reference = None
+        for rate in rates:
+            with self.subTest(lr=rate):
+                trial = optuna.trial.FixedTrial({"training.lr": rate})
+                config = suggest_config(trial, base, tuning)
+                self.assertEqual(config["model"], base["model"])
+                self.assertEqual(config["data"], base["data"])
+                self.assertEqual(config["training"]["weight_decay"], 1e-4)
+                self.assertEqual(config["training"]["max_epochs"], 500)
+                self.assertEqual(config["training"]["max_steps"], -1)
+                self.assertFalse(config["training"]["early_stopping"])
+                self.assertEqual(config["training"].pop("lr"), rate)
+                if reference is None:
+                    reference = config
+                self.assertEqual(config, reference)
+                exported = suggest_config(trial, base, tuning, for_tuning=False)
+                expected = copy.deepcopy(base)
+                expected["training"]["lr"] = rate
+                self.assertEqual(exported, expected)
+                self.assertEqual(exported["training"]["max_epochs"], 4500)
+
     def test_derived_fields_are_independent_of_yaml_order(self):
         expected = suggest_config(self.fixed_trial(), self.base, self.tuning)
         self.tuning["search_space"] = dict(reversed(list(self.tuning["search_space"].items())))

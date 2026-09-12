@@ -19,6 +19,27 @@ coupled FFN width and head count (see below). All three examples enable checkpoi
 saving. MLP/Deep Sets use 116,000 updates per trained trial; the Transformer screening
 config uses 23,200 updates (100 epochs on the current dataset at batch size 512).
 
+## Focused learning-rate sweep: efficient Transformer
+
+```bash
+python scripts/tunev2.py --tuning-config configs/tune_transformer_efficient_256x6_lr.yaml
+```
+
+This five-trial grid uses `transformer_l11_to_params_efficient_256x6_4500epochs.yaml`
+(the earlier trial 0013) as its base. Only learning rate varies: `1.5e-4`, `2.0e-4`,
+`0.00028521953430195036` (the exact baseline), `4.0e-4`, and `6.0e-4`.
+Hidden width 256, six layers, four heads, FFN width 1024, weight decay `1e-4`,
+batch size 512, data settings, and seeds remain fixed. Learning rates are constant;
+this is not a scheduler experiment.
+
+Each trial starts from scratch for 500 epochs with no early stopping. Grid order
+is seeded, not necessarily ascending learning rate. Best full checkpoints and
+TensorBoard logs are saved. Based on the prior run, budget roughly 6–7 GPU hours
+for all five trials; actual time depends on the allocation. No training is resumed.
+Compare validation loss at matching epochs and confirm promising rates with longer
+runs: a 500-epoch winner need not be optimal at 4500 epochs. The exported
+`best_config.yaml` restores the base's 4500-epoch budget for fresh retraining.
+
 ## Configuration
 
 - `base_config`: ordinary training YAML with `data`, `model`, and `training` sections.
