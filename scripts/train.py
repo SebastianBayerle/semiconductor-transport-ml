@@ -19,9 +19,10 @@ from pytorch_lightning.plugins.environments import LightningEnvironment
 
 from src.data.datamodule import TransportDataModule
 from src.models.mlp import MLPRegressor, MLPMeanVariance
-from src.models.transformer import SetTransformerRegressor
+from src.models.transformer import SetTransformerRegressor, ConditionalSetTransformer
 from src.models.setmlp import DeepSetsRegressor
 from src.lightning_modules.regression_module import RegressionModule
+from src.lightning_modules.conditional_module import ConditionalRegressionModule
 from src.lightning_modules.mve_module import MVEModule
 from configs.config import load_config
 
@@ -33,12 +34,23 @@ torch.set_float32_matmul_precision("medium")
 def make_model(config, datamodule):
     model_cfg = config["model"]
     model_type = model_cfg["type"]
+    target_type = config["data"]["target"]["type"]
+    is_conditional = model_type == "conditional_set_transformer"
+    if is_conditional != (target_type == "conditional_parameters"):
+        raise ValueError(
+            "conditional_set_transformer and target.type=conditional_parameters "
+            "must be used together."
+        )
 
     sample_cfg = config["data"].get("sample_temperature_points") or {}
     if sample_cfg.get("strategy") == "contiguous_window":
         representation = sample_cfg.get("representation", "set")
         allowed_models = {
-            "set": ("deepsets_regressor", "set_transformer_regressor"),
+            "set": (
+                "deepsets_regressor",
+                "set_transformer_regressor",
+                "conditional_set_transformer",
+            ),
             "masked_mlp": ("mlp_regressor",),
         }
         if representation not in allowed_models:
@@ -84,6 +96,21 @@ def make_model(config, datamodule):
             norm_first=model_cfg.get("norm_first", True),
         )
 
+    if model_type == "conditional_set_transformer":
+        return ConditionalSetTransformer(
+            output_dim=datamodule.output_dim,
+            point_dim=model_cfg.get("point_dim", 2),
+            hidden_dim=model_cfg.get("hidden_dim", 128),
+            num_heads=model_cfg.get("num_heads", 4),
+            num_layers=model_cfg.get("num_layers", 2),
+            feedforward_dim=model_cfg.get("feedforward_dim"),
+            dropout=model_cfg.get("dropout", 0.1),
+            pooling=model_cfg.get("pooling", "mean_max"),
+            activation=model_cfg.get("activation", "gelu"),
+            norm_first=model_cfg.get("norm_first", True),
+            head_hidden_dim=model_cfg.get("head_hidden_dim"),
+        )
+
     if model_type == "deepsets_regressor":
         return DeepSetsRegressor(
             point_dim=2,
@@ -122,6 +149,16 @@ def make_lightning_module(config, model):
             lr=train_cfg.get("lr", 1e-3),
             weight_decay=train_cfg.get("weight_decay", 0.0),
             exclude_bias_and_norm_from_weight_decay=(model_type == "set_transformer_regressor"),
+        )
+
+    if model_type == "conditional_set_transformer":
+        return ConditionalRegressionModule(
+            model=model,
+            lr=train_cfg.get("lr", 1e-3),
+            weight_decay=train_cfg.get("weight_decay", 0.0),
+            classification_loss_weight=train_cfg.get("classification_loss_weight", 1.0),
+            regression_loss_weight=train_cfg.get("regression_loss_weight", 1.0),
+            exclude_bias_and_norm_from_weight_decay=True,
         )
 
     if model_type == "mlp_mve":

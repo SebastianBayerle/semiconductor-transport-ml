@@ -102,6 +102,17 @@ class TransportDataModule(L.LightningDataModule):
                 "normalize_y=True is not allowed for classification. "
                 "Classification labels must remain discrete."
             )
+        if target_type == "conditional_parameters":
+            target = cfg["target"]
+            if not target.get("params"):
+                raise ValueError("conditional_parameters requires a non-empty params list.")
+            class_param = target.get("class_param", "accdon")
+            if class_param in target["params"]:
+                raise ValueError("The conditional class parameter must not also be a regression target.")
+            if class_param in (cfg.get("filters") or {}):
+                raise ValueError(
+                    "Do not filter the conditional class parameter; both classes are required."
+                )
 
         split_sum = (
             cfg["train_fraction"]
@@ -151,9 +162,17 @@ class TransportDataModule(L.LightningDataModule):
         X = X.detach().cpu().numpy() if hasattr(X, "detach") else np.asarray(X)
         Y = Y.detach().cpu().numpy() if hasattr(Y, "detach") else np.asarray(Y)
 
-        # Classification target can be shape (N,), regression often (N, D)
-        if cfg["target"]["type"] == "classification":
+        # Classification target can be shape (N,), regression often (N, D).
+        # Conditional targets are [class_01, regression parameters...].
+        target_type = cfg["target"]["type"]
+        if target_type == "classification":
             Y = Y.reshape(-1)
+        elif target_type == "conditional_parameters":
+            labels = Y[:, 0]
+            if not np.isin(labels, [0.0, 1.0]).all():
+                raise ValueError("Conditional class labels must map to 0 or 1.")
+            if np.unique(labels).size != 2:
+                raise ValueError("conditional_parameters requires examples from both classes.")
 
         # --------------------------------------------------
         # 4) Deterministic split
@@ -161,19 +180,33 @@ class TransportDataModule(L.LightningDataModule):
         rng = np.random.default_rng(cfg.get("seed", 42))
 
         n = len(X)
-        idx = rng.permutation(n)
-
-        n_train = round(n * cfg["train_fraction"])
-        n_val = round(n * cfg["val_fraction"])
-        n_test = n - n_train - n_val
-
-        train_idx = idx[:n_train]
-        val_idx = idx[n_train:n_train + n_val]
-        test_idx = idx[n_train + n_val:]
+        if target_type == "conditional_parameters":
+            # Keep all accdon branches of the same continuous parameter point
+            # in one split. A row-wise split could otherwise leak the paired
+            # simulation into validation/test.
+            _, group_ids = np.unique(Y[:, 1:], axis=0, return_inverse=True)
+            groups = rng.permutation(group_ids.max() + 1)
+            n_train_groups = round(len(groups) * cfg["train_fraction"])
+            n_val_groups = round(len(groups) * cfg["val_fraction"])
+            train_groups = groups[:n_train_groups]
+            val_groups = groups[n_train_groups:n_train_groups + n_val_groups]
+            test_groups = groups[n_train_groups + n_val_groups:]
+            train_idx = np.flatnonzero(np.isin(group_ids, train_groups))
+            val_idx = np.flatnonzero(np.isin(group_ids, val_groups))
+            test_idx = np.flatnonzero(np.isin(group_ids, test_groups))
+        else:
+            idx = rng.permutation(n)
+            n_train = round(n * cfg["train_fraction"])
+            n_val = round(n * cfg["val_fraction"])
+            train_idx = idx[:n_train]
+            val_idx = idx[n_train:n_train + n_val]
+            test_idx = idx[n_train + n_val:]
 
         X_train, Y_train = X[train_idx], Y[train_idx]
         X_val, Y_val = X[val_idx], Y[val_idx]
         X_test, Y_test = X[test_idx], Y[test_idx]
+        if target_type == "conditional_parameters" and np.unique(Y_train[:, 0]).size != 2:
+            raise ValueError("The conditional training split must contain both classes.")
 
         # --------------------------------------------------
         # 5) Normalize X using train only
@@ -267,13 +300,19 @@ class TransportDataModule(L.LightningDataModule):
         # 6) Normalize Y using train only, regression only
         # --------------------------------------------------
         if cfg.get("normalize_y", False):
-            if cfg["target"]["type"] == "classification":
+            if target_type == "classification":
                 raise ValueError("Y normalization is only allowed for regression.")
 
             self.scaler_Y = StandardScaler()
-            Y_train = self.scaler_Y.fit_transform(Y_train)
-            Y_val = self.scaler_Y.transform(Y_val)
-            Y_test = self.scaler_Y.transform(Y_test)
+            if target_type == "conditional_parameters":
+                # Keep the binary class label untouched and standardize only z.
+                Y_train[:, 1:] = self.scaler_Y.fit_transform(Y_train[:, 1:])
+                Y_val[:, 1:] = self.scaler_Y.transform(Y_val[:, 1:])
+                Y_test[:, 1:] = self.scaler_Y.transform(Y_test[:, 1:])
+            else:
+                Y_train = self.scaler_Y.fit_transform(Y_train)
+                Y_val = self.scaler_Y.transform(Y_val)
+                Y_test = self.scaler_Y.transform(Y_test)
 
         # --------------------------------------------------
         # 7) Convert to tensors
@@ -282,7 +321,7 @@ class TransportDataModule(L.LightningDataModule):
         X_val_t = torch.tensor(X_val, dtype=torch.float32)
         X_test_t = torch.tensor(X_test, dtype=torch.float32)
 
-        if cfg["target"]["type"] == "classification":
+        if target_type == "classification":
             Y_train_t = torch.tensor(Y_train, dtype=torch.long)
             Y_val_t = torch.tensor(Y_val, dtype=torch.long)
             Y_test_t = torch.tensor(Y_test, dtype=torch.long)
@@ -311,8 +350,10 @@ class TransportDataModule(L.LightningDataModule):
             # Point sets have variable length; Deep Sets uses point_dim=2.
             self.input_dim = None
 
-        if cfg["target"]["type"] == "classification":
+        if target_type == "classification":
             self.output_dim = 1
+        elif target_type == "conditional_parameters":
+            self.output_dim = Y_train_t.shape[1] - 1
         else:
             self.output_dim = Y_train_t.shape[1]
 

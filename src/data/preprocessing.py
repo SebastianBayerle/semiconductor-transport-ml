@@ -137,6 +137,22 @@ def build_classification_tensor(dataset, param="accdon", map_pm1_to_01=True):
     return y
 
 
+def build_conditional_parameter_tensor(
+    dataset,
+    param_names,
+    log_params=(),
+    class_param="accdon",
+):
+    """Build ``[class_01, regression parameters...]`` joint targets."""
+    class_target = build_classification_tensor(
+        dataset, param=class_param, map_pm1_to_01=True,
+    ).to(dtype=torch.float32)
+    parameter_target = build_parameter_tensor(
+        dataset, param_names=param_names, log_params=log_params,
+    )
+    return torch.cat([class_target[:, None], parameter_target], dim=1)
+
+
 def build_tensor_from_spec(dataset, spec):
     """
     Build a tensor according to a config/spec dictionary.
@@ -163,6 +179,14 @@ def build_tensor_from_spec(dataset, spec):
             "type": "classification",
             "param": "accdon",
             "map_pm1_to_01": True
+        }
+
+    Conditional classification/regression spec:
+        {
+            "type": "conditional_parameters",
+            "class_param": "accdon",
+            "params": ["t", "alpha", "delta", "gamma", "eposs", "eweight"],
+            "log_params": ["gamma", "eweight"]
         }
     """
     spec_type = spec["type"]
@@ -191,6 +215,14 @@ def build_tensor_from_spec(dataset, spec):
             dataset,
             param=spec.get("param", "accdon"),
             map_pm1_to_01=spec.get("map_pm1_to_01", True),
+        )
+
+    if spec_type == "conditional_parameters":
+        return build_conditional_parameter_tensor(
+            dataset,
+            param_names=spec["params"],
+            log_params=spec.get("log_params", ()),
+            class_param=spec.get("class_param", "accdon"),
         )
 
     raise ValueError(f"Unknown spec type: {spec_type}")
