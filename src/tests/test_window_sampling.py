@@ -196,7 +196,7 @@ class WindowDataModuleTests(unittest.TestCase):
     def setUp(self):
         config_path = (
             Path(__file__).resolve().parents[2]
-            / "configs/setmlp_reg_l11_to_params_random_windows.yaml"
+            / "configs/train/setmlp_reg_l11_to_params_random_windows.yaml"
         )
         with config_path.open() as handle:
             self.run_config = yaml.safe_load(handle)

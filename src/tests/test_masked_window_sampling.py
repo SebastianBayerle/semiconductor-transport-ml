@@ -26,7 +26,7 @@ def load_pair():
         "setmlp_reg_l11_to_params_matched_windows.yaml",
         "mlp_reg_l11_to_params_masked_windows.yaml",
     ):
-        with (ROOT / "configs" / filename).open() as file:
+        with (ROOT / "configs" / "train" / filename).open() as file:
             configs.append(yaml.safe_load(file))
     return configs
 

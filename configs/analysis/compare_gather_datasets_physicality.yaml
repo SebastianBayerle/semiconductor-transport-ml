@@ -1,0 +1,30 @@
+datasets:
+  old:
+    config_path: configs/train/mlp_regression_l11_pos.yaml
+  new:
+    config_path: configs/train/new_dataset_mlp_regression_l11_pos.yaml
+
+analysis:
+  output_dir: analysis/dataset_physicality
+  chunk_size: 8192
+  max_quantile_curves: 10000
+  max_anomaly_examples: 50
+  mmap_cache: true
+
+  # Common parameter tuples should produce the same raw curves.
+  overlap_atol: 0.0
+  overlap_rtol: 0.0
+
+  # Hard physical/integrity constraints for this generated model grid.
+  positive_curves: [L11]
+  parameter_rules:
+    t: {min_exclusive: 0.0}
+    alpha: {min_exclusive: 0.0}
+    delta: {min_exclusive: 0.0}
+    gamma: {min_exclusive: 0.0}
+    eposs: {min_inclusive: 0.0, max_inclusive: 1.0}
+    eweight: {min_exclusive: 0.0}
+    accdon: {allowed: [-1.0, 1.0]}
+
+  # This is advisory only: 5 K is not T -> 0.
+  low_temperature_points: 8

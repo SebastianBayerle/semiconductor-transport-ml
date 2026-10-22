@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ConditionalTrainingTests(unittest.TestCase):
     def setUp(self):
-        with (ROOT / "configs/conditional_transformer_l11_to_params_windows.yaml").open() as file:
+        with (ROOT / "configs/train/conditional_transformer_l11_to_params_windows.yaml").open() as file:
             self.run_config = yaml.safe_load(file)
         self.run_config["model"].update(hidden_dim=16, num_heads=4, num_layers=1,
                                         feedforward_dim=32, head_hidden_dim=12)

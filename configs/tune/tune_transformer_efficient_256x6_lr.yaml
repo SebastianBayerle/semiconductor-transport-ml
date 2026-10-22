@@ -1,10 +1,10 @@
 # Paths are relative to this YAML. Base: winning efficient trial 0013.
 # Fix architecture, weight decay, data and seeds; vary ONLY the learning rate.
-base_config: transformer_l11_to_params_efficient_256x6_4500epochs.yaml
+base_config: ../train/transformer_l11_to_params_efficient_256x6_4500epochs.yaml
 
 study:
   name: transformer_efficient_256x6_lr_500epochs
-  output_root: ../tuning_runs
+  output_root: ../../tuning_runs
   n_trials: 5
   sampler: grid
   seed: 42

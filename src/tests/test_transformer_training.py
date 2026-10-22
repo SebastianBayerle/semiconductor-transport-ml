@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_config(filename):
-    with (ROOT / "configs" / filename).open() as file:
+    with (ROOT / "configs" / "train" / filename).open() as file:
         return yaml.safe_load(file)
 
 

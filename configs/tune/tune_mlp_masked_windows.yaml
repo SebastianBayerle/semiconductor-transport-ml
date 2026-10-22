@@ -1,10 +1,10 @@
 # All paths are relative to this tuning YAML.
 # Data, normalization, window sampling and seeds remain fixed by the base config.
-base_config: mlp_reg_l11_to_params_masked_windows.yaml
+base_config: ../train/mlp_reg_l11_to_params_masked_windows.yaml
 
 study:
   name: mlp_masked_windows_broad
-  output_root: ../tuning_runs
+  output_root: ../../tuning_runs
   n_trials: 30
   sampler: tpe
   seed: 42

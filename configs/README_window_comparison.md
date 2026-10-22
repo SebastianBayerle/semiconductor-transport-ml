@@ -36,9 +36,9 @@ input dimension. Model/representation mismatches are rejected by `scripts/train.
 ## Paired pilot configurations
 
 ```bash
-python scripts/train.py --config configs/mlp_reg_l11_to_params_masked_windows.yaml
-python scripts/train.py --config configs/setmlp_reg_l11_to_params_matched_windows.yaml
-python scripts/train.py --config configs/transformer_reg_l11_to_params_matched_windows.yaml
+python scripts/train.py --config configs/train/mlp_reg_l11_to_params_masked_windows.yaml
+python scripts/train.py --config configs/train/setmlp_reg_l11_to_params_matched_windows.yaml
+python scripts/train.py --config configs/train/transformer_reg_l11_to_params_matched_windows.yaml
 ```
 
 The configs share data processing, splits, seeds, batch size, and training settings:
@@ -62,8 +62,8 @@ The existing Transformer architecture is unchanged: self-attention without posit
 encoding, followed by mean/max pooling and a regression head. It accepts a different
 point count per batch, but does not support padded variable lengths within a batch.
 The encoder layers retain PyTorch's cloned initial weights (separate parameters).
-Transformer support is available in both `scripts/train.py` and `scripts/tunev2.py`.
-The tuning example `configs/tune_transformer_normal_windows.yaml` searches width,
+Transformer support is available in both `scripts/train.py` and `scripts/tune.py`.
+The tuning example `configs/tune/tune_transformer_normal_windows.yaml` searches width,
 depth, learning rate and weight decay while keeping these data settings fixed.
 
 For Transformer training, AdamW applies `training.weight_decay` to weights other than
@@ -83,14 +83,14 @@ These are fresh-training configs; previous fixed-grid MLP checkpoints cannot acc
 the extra 100 mask inputs unchanged. The shared tuner now supports both representations:
 
 ```bash
-python scripts/tunev2.py --tuning-config configs/tune_mlp_masked_windows.yaml
-python scripts/tunev2.py --tuning-config configs/tune_transformer_normal_windows.yaml
+python scripts/tune.py --tuning-config configs/tune/tune_mlp_masked_windows.yaml
+python scripts/tune.py --tuning-config configs/tune/tune_transformer_normal_windows.yaml
 ```
 
 ## Continuing an interrupted training run
 
 ```bash
-python scripts/train.py --config configs/transformer_l11_to_params_best_1024x6_1500epochs.yaml --resume runs/20260911_111514_transformer_l11_to_params_best_1024x6_1500epochs/checkpoints/last.ckpt
+python scripts/train.py --config configs/train/transformer_l11_to_params_best_1024x6_1500epochs.yaml --resume runs/20260911_111514_transformer_l11_to_params_best_1024x6_1500epochs/checkpoints/last.ckpt
 ```
 
 `--resume` restores a trusted full Lightning checkpoint's model, optimizer, and

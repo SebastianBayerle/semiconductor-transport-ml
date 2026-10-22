@@ -14,7 +14,7 @@ import optuna
 import torch
 import yaml
 
-from scripts.tunev2 import (
+from scripts.tune import (
     build_model, grid_search_space, main, make_distribution, objective,
     suggest_config, validate_input, validate_tuning_config,
 )
@@ -38,8 +38,8 @@ def write_yaml(path, value):
 
 class TransformerTuningConfigTests(unittest.TestCase):
     def setUp(self):
-        self.base = read_yaml(ROOT / "configs/transformer_reg_l11_to_params_matched_windows.yaml")
-        self.tuning = read_yaml(ROOT / "configs/tune_transformer_normal_windows.yaml")
+        self.base = read_yaml(ROOT / "configs/train/transformer_reg_l11_to_params_matched_windows.yaml")
+        self.tuning = read_yaml(ROOT / "configs/tune/tune_transformer_normal_windows.yaml")
 
     def fixed_trial(self, width=256, depth=2):
         return optuna.trial.FixedTrial({
@@ -83,7 +83,7 @@ class TransformerTuningConfigTests(unittest.TestCase):
         self.assertEqual(sum(p.numel() for p in model.parameters()), 2041606)
 
     def test_efficient_lr_grid_preserves_architecture_and_export_budget(self):
-        path = ROOT / "configs/tune_transformer_efficient_256x6_lr.yaml"
+        path = ROOT / "configs/tune/tune_transformer_efficient_256x6_lr.yaml"
         tuning = read_yaml(path)
         base = read_yaml(path.parent / tuning["base_config"])
         validate_tuning_config(base, tuning)
@@ -211,9 +211,9 @@ class TransformerTuningConfigTests(unittest.TestCase):
 
 class TransformerTuningIntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.base = read_yaml(ROOT / "configs/transformer_reg_l11_to_params_matched_windows.yaml")
+        self.base = read_yaml(ROOT / "configs/train/transformer_reg_l11_to_params_matched_windows.yaml")
         self.base["data"].update(batch_size=8, pin_memory=False)
-        self.tuning = read_yaml(ROOT / "configs/tune_transformer_normal_windows.yaml")
+        self.tuning = read_yaml(ROOT / "configs/tune/tune_transformer_normal_windows.yaml")
         self.tuning["training"].update(accelerator="cpu", max_steps=2, log_every_n_steps=1)
         self.tuning["study"].update(sampler="grid", n_trials=20, name="transformer_smoke", output_root="results")
         self.tuning["search_space"].update({

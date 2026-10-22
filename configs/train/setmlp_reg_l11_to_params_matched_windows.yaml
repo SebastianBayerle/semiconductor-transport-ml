@@ -1,9 +1,9 @@
 seed: 42
-experiment_name: mlp_l11_to_params_masked_windows
+experiment_name: deepsets_l11_to_params_matched_windows
 
-# Matched observation/training settings:
-# configs/setmlp_reg_l11_to_params_matched_windows.yaml
-# No interpolation or within-window subsampling: retain every point in the window.
+# Paired with configs/train/mlp_reg_l11_to_params_masked_windows.yaml.
+# All data settings, seeds, batch size and training settings are identical;
+# only the input representation and network architecture differ.
 data:
   seed: 42
   dataset_path: /gpfs/data/fs72205/sbayerle/ML/gather_mega_imp.hdf5
@@ -28,15 +28,12 @@ data:
 
   sample_temperature_points:
     strategy: contiguous_window
-    representation: masked_mlp
-    # One rounded normal length per batch, conditioned on 1 <= length <= 100.
-    # Independent uniform window starts per curve; same RNG as the set format.
+    representation: set
     length_distribution: normal
     length_mean: 25.0
     length_std: 20.0
     min_points: 1
     max_points: 100
-    # Seeded, fixed-position 38-point windows for validation/test.
     eval_n_points: 38
 
   train_fraction: 0.7
@@ -47,16 +44,15 @@ data:
   pin_memory: true
 
 model:
-  type: mlp_regressor
-  # Input: 100 zero-filled normalized values, followed by 100 binary mask bits.
-  # With 6 outputs, this model has 2,311,174 parameters (~8% above paired Deep Sets).
-  hidden_dims: [1024, 1024, 1024]
+  type: deepsets_regressor
+  # 2,140,038 parameters; best architecture/lr from the capacity pilot study.
+  point_hidden_dims: [384, 384, 384]
+  reg_hidden_dims: [1024, 1024]
   activation: relu
   dropout: 0.0
+  pooling: mean_max
 
 training:
-  # Pilot: 500 epochs = 116,000 updates for the current dataset and batch size.
-  # Increase BOTH paired configs together when comparing longer budgets.
   max_epochs: 500
   lr: 0.0003
   weight_decay: 0.0

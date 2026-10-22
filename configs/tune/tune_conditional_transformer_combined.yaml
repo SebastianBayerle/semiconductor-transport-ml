@@ -1,0 +1,137 @@
+# Selected architecture/LR pairs for the conditional Transformer.
+# This is a 100-epoch screening study, not a final long-training comparison.
+# The objective is the equally weighted combined validation loss:
+#   val_loss = val_class_loss + val_reg_loss
+# TensorBoard also logs both components and classification accuracy separately.
+base_config: ../train/conditional_transformer_l11_to_params_windows.yaml
+
+study:
+  name: conditional_transformer_combined_architecture_100epochs
+  output_root: ../../tuning_runs
+  n_trials: 15
+  sampler: grid
+  seed: 42
+  reuse_duplicates: true
+  timeout_seconds: null
+
+checkpointing:
+  enabled: true
+  save_last: false
+  save_weights_only: false
+
+training:
+  # Estimated total for the 15 selected trials: roughly 9.5-11 GPU hours.
+  max_epochs: 100
+  max_steps: -1
+  early_stopping: false
+  accelerator: auto
+  devices: 1
+  deterministic: true
+  log_every_n_steps: 20
+  gradient_clip_val: 0.0
+
+  # Combined optimization: checkpoint and rank trials by BCE + regression MSE.
+  monitor: val_loss
+  monitor_mode: min
+  classification_loss_weight: 1.0
+  regression_loss_weight: 1.0
+
+# These named presets pair each architecture with a width-appropriate learning
+# rate. They are one 15-point grid dimension, not a Cartesian product.
+presets:
+  - name: h128_l4_lr4e-4
+    values:
+      model.hidden_dim: 128
+      model.num_layers: 4
+      training.lr: 4.0e-4
+  - name: h128_l4_lr6e-4
+    values:
+      model.hidden_dim: 128
+      model.num_layers: 4
+      training.lr: 6.0e-4
+  - name: h128_l6_lr4e-4
+    values:
+      model.hidden_dim: 128
+      model.num_layers: 6
+      training.lr: 4.0e-4
+  - name: h128_l6_lr6e-4
+    values:
+      model.hidden_dim: 128
+      model.num_layers: 6
+      training.lr: 6.0e-4
+
+  - name: h256_l4_lr2e-4
+    values:
+      model.hidden_dim: 256
+      model.num_layers: 4
+      training.lr: 2.0e-4
+  - name: h256_l4_lr2p852e-4
+    values:
+      model.hidden_dim: 256
+      model.num_layers: 4
+      training.lr: 0.00028521953430195036
+  - name: h256_l6_lr2e-4
+    values:
+      model.hidden_dim: 256
+      model.num_layers: 6
+      training.lr: 2.0e-4
+  - name: h256_l6_lr2p852e-4
+    values:
+      model.hidden_dim: 256
+      model.num_layers: 6
+      training.lr: 0.00028521953430195036
+  - name: h256_l8_lr2e-4
+    values:
+      model.hidden_dim: 256
+      model.num_layers: 8
+      training.lr: 2.0e-4
+  - name: h256_l8_lr2p852e-4
+    values:
+      model.hidden_dim: 256
+      model.num_layers: 8
+      training.lr: 0.00028521953430195036
+
+  - name: h512_l4_lr1p5e-4
+    values:
+      model.hidden_dim: 512
+      model.num_layers: 4
+      training.lr: 1.5e-4
+  - name: h512_l4_lr2p1e-4
+    values:
+      model.hidden_dim: 512
+      model.num_layers: 4
+      training.lr: 2.1e-4
+  - name: h512_l6_lr1p5e-4
+    values:
+      model.hidden_dim: 512
+      model.num_layers: 6
+      training.lr: 1.5e-4
+  - name: h512_l6_lr2p1e-4
+    values:
+      model.hidden_dim: 512
+      model.num_layers: 6
+      training.lr: 2.1e-4
+
+  # One expensive high-capacity probe, using the old 1024x6 LR optimum.
+  - name: h1024_l6_lr8p5e-5
+    values:
+      model.hidden_dim: 1024
+      model.num_layers: 6
+      training.lr: 8.5e-5
+
+search_space:
+  # Deterministic relationships, not additional Optuna dimensions.
+  model.feedforward_dim:
+    type: derived
+    source: model.hidden_dim
+    multiplier: 4
+
+  model.num_heads:
+    type: derived
+    source: model.hidden_dim
+    divisor: 64
+
+  # Keep conditional expert-head capacity constant across encoder widths.
+  model.head_hidden_dim:
+    type: fixed
+    value: 256

@@ -1,78 +1,42 @@
 # Jupyter
-
 .ipynb_checkpoints/
-Test.ipynb
-MVE.ipynb
+*.ipynb
+
 # Python
-
 __pycache__/
-
 *.py[cod]
 
 # Environments
-
 .env
-
 .venv/
-
 venv/
-
 env/
 
 # Logs
-
 *.log
-
 /logs/
 
 # Outputs / models / large files
-
 /outputs/
-
 /results/
-
 /runs/
 /tuning_runs/
 /models/
-configs/mlp_regression_l11_pos_20260604_233003_first_tune_mlp_l11_to_params.yaml
 checkpoints/
-/experimental_data/
-
 *.pt
-
 *.pth
-
 *.ckpt
-
 *.h5
-
 *.onnx
 
+# Data and generated analysis output
+/experimental_data/
+/prepared/
+/analysis/
+
+# Local-only scratch space and old one-off configs
+/scratch/
+/configs/archive/
+
 # System files
-
 .DS_Store
-
-#Test Files 
-Untitled.ipynb
-scripts/plot_pred_L12.py
-MVE_NN.py
-Untitled1.ipynb
-configs/20260612_234725_second_tune_mlp_regression_L11_to_L12_pos_best.yaml
-configs/20260616_001532_third_tune_mlp_regression_L11_to_L12_pos.yaml
-configs/20260718_125803_new_log_first_tune_mlp_l11_to_params_best.yaml
-configs/260609_175410_first_tune_mlp_regression_L11_to_L12_pos_best.yaml
-configs/mlp_regression_L11_to_L12_neg_T_min_Tmax_test.yaml
-configs/mlp_regression_L11_to_L12_pos_T_min_Tmax_test.yaml
-configs/mlp_regression_l11_pos_params_optimized_tmin_tmax_test.yaml
-configs/mlp_regression_l11_pos_temp_sampled.yaml
-prepared/
-scripts/prepare_experimental_curve.py
-src/evaluation/uncertainty_to_curve.py
-
-# Local dataset comparison scripts and reports
-/scripts/compare_dataset_physicality.py
-/scripts/evaluate_old_model_on_new_only.py
-/configs/compare_gather_datasets_physicality.yaml
-/analysis/dataset_physicality/dataset_physicality_report.json
-/analysis/dataset_physicality/dataset_physicality_anomalies.csv
-/deepsets_temperature_sampling_comparison.csv

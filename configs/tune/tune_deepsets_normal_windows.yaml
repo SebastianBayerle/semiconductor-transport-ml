@@ -1,9 +1,9 @@
 # Paths are relative to this YAML, not to the shell's working directory.
-base_config: setmlp_reg_l11_to_params_random_windows.yaml
+base_config: ../train/setmlp_reg_l11_to_params_random_windows.yaml
 
 study:
   name: deepsets_normal_windows_capacity_grid
-  output_root: ../tuning_runs
+  output_root: ../../tuning_runs
   n_trials: 18             # 3 encoders x 3 heads x 2 learning rates, each once
   sampler: grid            # Explicit categorical/fixed spaces only
   reuse_duplicates: true   # Also prevents retraining exact proposals with tpe/random

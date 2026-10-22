@@ -55,7 +55,7 @@ from src.data.preprocessing import sample_curve_with_temperature
 
 
 
-config = load_config("configs/mlp_regression_l11_pos.yaml")
+config = load_config("configs/train/mlp_regression_l11_pos.yaml")
 datamodule = TransportDataModule(config["data"])
 datamodule.setup()
 

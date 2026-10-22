@@ -16,7 +16,7 @@ import optuna
 import torch
 import yaml
 
-from scripts.tunev2 import (
+from scripts.tune import (
     build_model, checkpoint_settings, create_sampler, grid_search_space, main,
     make_distribution, objective, suggest_config, validate_input, validate_tuning_config,
 )
@@ -39,8 +39,8 @@ def write_yaml(path, data):
 
 class RegressionTuningConfigTests(unittest.TestCase):
     def setUp(self):
-        self.base = read_yaml(ROOT / "configs/mlp_reg_l11_to_params_masked_windows.yaml")
-        self.tuning = read_yaml(ROOT / "configs/tune_mlp_masked_windows.yaml")
+        self.base = read_yaml(ROOT / "configs/train/mlp_reg_l11_to_params_masked_windows.yaml")
+        self.tuning = read_yaml(ROOT / "configs/tune/tune_mlp_masked_windows.yaml")
 
     def test_masked_mlp_example_and_best_config(self):
         validate_tuning_config(self.base, self.tuning)
@@ -71,7 +71,7 @@ class RegressionTuningConfigTests(unittest.TestCase):
             tuning["search_space"][field] = {"type": "fixed", "value": [8, 8]}
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "Unsupported search field"):
                 validate_tuning_config(self.base, tuning)
-        base = read_yaml(ROOT / "configs/setmlp_reg_l11_to_params_random_windows.yaml")
+        base = read_yaml(ROOT / "configs/train/setmlp_reg_l11_to_params_random_windows.yaml")
         with self.assertRaisesRegex(ValueError, "Unsupported search field"):
             validate_tuning_config(base, self.tuning)
         self.base["model"]["type"] = "mlp_mve"
@@ -84,8 +84,8 @@ class RegressionTuningConfigTests(unittest.TestCase):
             validate_tuning_config(self.base, self.tuning)
 
     def test_deepsets_grid_example_has_18_unique_combinations(self):
-        base = read_yaml(ROOT / "configs/setmlp_reg_l11_to_params_random_windows.yaml")
-        tuning = read_yaml(ROOT / "configs/tune_deepsets_normal_windows.yaml")
+        base = read_yaml(ROOT / "configs/train/setmlp_reg_l11_to_params_random_windows.yaml")
+        tuning = read_yaml(ROOT / "configs/tune/tune_deepsets_normal_windows.yaml")
         validate_tuning_config(base, tuning)
         space = grid_search_space(tuning)
         self.assertEqual(math.prod(map(len, space.values())), 18)
@@ -131,7 +131,7 @@ class RegressionTuningConfigTests(unittest.TestCase):
 
 class RegressionTuningIntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.base = read_yaml(ROOT / "configs/mlp_reg_l11_to_params_masked_windows.yaml")
+        self.base = read_yaml(ROOT / "configs/train/mlp_reg_l11_to_params_masked_windows.yaml")
         self.base["data"]["batch_size"] = 8
         self.base["data"]["pin_memory"] = False
         self.base["model"]["hidden_dims"] = [8, 8]

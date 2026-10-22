@@ -15,7 +15,7 @@ import optuna
 import torch
 import yaml
 
-from scripts.tunev2 import (
+from scripts.tune import (
     BestMetricTracker,
     main,
     make_distribution,
@@ -42,8 +42,8 @@ def write_yaml(path, value):
 
 class TuningConfigTests(unittest.TestCase):
     def setUp(self):
-        self.base = read_yaml(ROOT / "configs/setmlp_reg_l11_to_params_random_windows.yaml")
-        self.tuning = read_yaml(ROOT / "configs/tune_deepsets_normal_windows.yaml")
+        self.base = read_yaml(ROOT / "configs/train/setmlp_reg_l11_to_params_random_windows.yaml")
+        self.tuning = read_yaml(ROOT / "configs/tune/tune_deepsets_normal_windows.yaml")
 
     def fixed_trial(self):
         return optuna.trial.FixedTrial({
@@ -170,7 +170,7 @@ class TuningConfigTests(unittest.TestCase):
 
 class TuningIntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.base = read_yaml(ROOT / "configs/setmlp_reg_l11_to_params_random_windows.yaml")
+        self.base = read_yaml(ROOT / "configs/train/setmlp_reg_l11_to_params_random_windows.yaml")
         self.base["data"]["batch_size"] = 8
         self.base["data"]["pin_memory"] = False
         self.base["training"]["max_epochs"] = 7

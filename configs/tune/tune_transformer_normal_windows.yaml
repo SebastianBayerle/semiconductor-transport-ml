@@ -1,10 +1,10 @@
 # All paths are relative to this tuning YAML.
 # The base fixes data, normal-window sampling, seeds, ReLU and zero dropout.
-base_config: transformer_reg_l11_to_params_matched_windows.yaml
+base_config: ../train/transformer_reg_l11_to_params_matched_windows.yaml
 
 study:
   name: transformer_normal_windows_100epochs_depth8
-  output_root: ../tuning_runs
+  output_root: ../../tuning_runs
   n_trials: 30
   sampler: tpe
   seed: 42
