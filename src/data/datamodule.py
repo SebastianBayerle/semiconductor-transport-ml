@@ -126,6 +126,10 @@ class TransportDataModule(L.LightningDataModule):
             )
 
     def setup(self, stage=None):
+        # Lightning calls setup() again for fit/validate/test. Build the data only
+        # once: re-running would reload the dataset and refit the scalers each time.
+        if self.train_set is not None:
+            return
         self._validate_config()
         cfg = self.config
         self.train_collator = None

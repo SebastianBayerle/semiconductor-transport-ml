@@ -1,0 +1,78 @@
+# Long training of the conditional Transformer 1024x6 selected in
+# tuning_runs/20260917_210143_conditional_transformer_combined_architecture_100epochs.
+# Same data/split/windows as conditional_transformer_l11_to_params_windows.yaml (256x6).
+seed: 42
+experiment_name: conditional_transformer_l11_to_params_1024x6
+
+data:
+  seed: 42
+  dataset_path: /gpfs/data/fs72205/sbayerle/ML/gather_mega_imp.hdf5
+  cache_dir: /gpfs/data/fs72205/sbayerle/ML/cache
+  use_cache: true
+
+  input:
+    type: curves
+    curves: [L11]
+    log: true
+    flatten: true
+
+  # Y is stored as [accdon_01, t, alpha, delta, gamma, eposs, eweight].
+  # normalize_y standardizes only the six continuous columns.
+  target:
+    type: conditional_parameters
+    class_param: accdon
+    params: [t, alpha, delta, gamma, eposs, eweight]
+    log_params: [gamma, eweight]
+
+  # Do not filter accdon: the joint model needs both classes.
+  normalize_x: true
+  normalize_y: true
+
+  sample_temperature_points:
+    strategy: contiguous_window
+    representation: set
+    length_distribution: normal
+    length_mean: 25.0
+    length_std: 20.0
+    min_points: 1
+    max_points: 100
+    eval_n_points: 38
+
+  train_fraction: 0.7
+  val_fraction: 0.1
+  test_fraction: 0.2
+  batch_size: 512
+  num_workers: 0
+  pin_memory: true
+
+model:
+  type: conditional_set_transformer
+  point_dim: 2
+  hidden_dim: 1024
+  num_heads: 16  # hidden_dim / 64
+  num_layers: 6
+  feedforward_dim: 4096  # 4 * hidden_dim
+  head_hidden_dim: 256
+  dropout: 0.0
+  pooling: mean_max
+  activation: relu
+  norm_first: true
+
+training:
+  # Constant LR (no scheduler), so max_epochs is only a cap: stop/resume freely.
+  # With --resume, max_epochs is the TOTAL target; keep it unchanged across resumes.
+  max_epochs: 4500
+  lr: 8.5e-05  # trial_0008, best of the study
+  weight_decay: 0.0001
+  # total = classification_loss_weight * BCE + regression_loss_weight * MSE
+  classification_loss_weight: 1.0
+  regression_loss_weight: 1.0
+  early_stopping: false
+  monitor: val_loss
+  monitor_mode: min
+  save_top_k: 1
+  accelerator: auto
+  devices: 1
+  deterministic: true
+  log_every_n_steps: 20
+  gradient_clip_val: 0.0

@@ -222,6 +222,19 @@ class WindowDataModuleTests(unittest.TestCase):
         self.mock_loader.start()
         self.addCleanup(self.mock_loader.stop)
 
+    def test_repeated_setup_loads_data_once_and_keeps_state(self):
+        # Lightning calls setup() for fit/validate/test after train.py's explicit call.
+        dm = TransportDataModule(self.config)
+        dm.setup()
+        state = (dm.train_set, dm.scaler_X, dm.train_collator, dm.train_generator)
+        for stage in ("fit", "validate", "test"):
+            dm.setup(stage)
+        self.assertEqual(self.mock_loader.target.TransportDataset.call_count, 1)
+        for before, after in zip(
+            state, (dm.train_set, dm.scaler_X, dm.train_collator, dm.train_generator)
+        ):
+            self.assertIs(before, after)
+
     def test_online_training_fixed_evaluation_and_train_only_scaling(self):
         dm = TransportDataModule(self.config)
         dm.setup()
